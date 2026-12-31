@@ -303,15 +303,14 @@ class StepUpAuthenticationModal extends Component
     {
         $key = $this->triesKey( $user );
 
-        if ( RateLimiter::tooManyAttempts( $key, 5 ) ) {
+        // Counted first, so that requests at the same moment can't share a try.
+        if ( RateLimiter::hit( $key, 900 ) > 5 ) {
             $this->error = __( 'Too many tries. Please try again in :minutes minute(s).', [
                 'minutes' => (int) ceil( RateLimiter::availableIn( $key ) / 60 ),
             ] );
 
             return true;
         }
-
-        RateLimiter::hit( $key, 900 );
 
         return false;
     }

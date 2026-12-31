@@ -213,7 +213,8 @@ class AccountLockoutManager implements AccountLockoutInterface
 
         $lockout->unlock( $unlockedBy?->getAuthIdentifier(), $reason );
 
-        return true;
+        // An observer in the app can cancel the save. Then the lock is still there.
+        return $lockout->wasChanged( 'unlocked_at' );
     }
 
     /**
@@ -229,7 +230,8 @@ class AccountLockoutManager implements AccountLockoutInterface
 
         $lockout->unlock( $unlockedBy?->getAuthIdentifier(), $reason );
 
-        return true;
+        // An observer in the app can cancel the save. Then the lock is still there.
+        return $lockout->wasChanged( 'unlocked_at' );
     }
 
     /**

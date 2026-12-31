@@ -51,9 +51,10 @@ use ArtisanPackUI\SecurityAuth\Facades\TwoFactor;
 // Turn two-factor on
 $user->forceFill( ['two_factor_enabled_at' => now()] )->save();
 
-// Send a code by email, then verify it (e.g. during login challenge)
+// After the password: send a code by email
 TwoFactor::generateChallenge( $user );
 
+// In the request that submits the code. Don't send again here, a new code replaces the old one
 if ( TwoFactor::verify( $user, $request->input('code') ) ) {
     session()->put( 'two_factor_verified', true );
 }

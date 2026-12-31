@@ -106,14 +106,22 @@ class ManageAccountLockout extends Command
             // is_active is computed (see AccountLockout::isActive()) and not
             // a real column; unlocked_by expects an int FK, not a string.
             // Iterate so the model's unlock() contract is preserved.
-            $count = 0;
+            $count  = 0;
+            $failed = 0;
 
-            AccountLockout::active()->each( function ( AccountLockout $lockout ) use ( &$count ): void {
+            // By ID, because unlocked rows leave the query while it runs.
+            AccountLockout::active()->eachById( function ( AccountLockout $lockout ) use ( &$count, &$failed ): void {
                 $lockout->unlock( null, 'Unlocked via console command' );
-                $count++;
+                $lockout->wasChanged( 'unlocked_at' ) ? $count++ : $failed++;
             } );
 
             $this->info( "Unlocked {$count} account(s)." );
+
+            if ( $failed > 0 ) {
+                $this->error( "{$failed} lockout(s) could not be ended, because saving was cancelled." );
+
+                return self::FAILURE;
+            }
 
             return self::SUCCESS;
         }
@@ -129,6 +137,12 @@ class ManageAccountLockout extends Command
                 $unlocked = true;
             }
 
+            if ( $lockoutManager->getUserLockout( $user ) ) {
+                $this->error( "Could not unlock user: {$user->email}. Saving was cancelled." );
+
+                return self::FAILURE;
+            }
+
             $this->info( $unlocked ? "Unlocked account for user: {$user->email}" : "No active lockout for user: {$user->email}" );
 
             return self::SUCCESS;
@@ -138,6 +152,12 @@ class ManageAccountLockout extends Command
             $unlocked = false;
             while ( $lockoutManager->unlockIp( $ip, null, 'Unlocked via console command' ) ) {
                 $unlocked = true;
+            }
+
+            if ( $lockoutManager->getIpLockout( $ip ) ) {
+                $this->error( "Could not unlock IP address: {$ip}. Saving was cancelled." );
+
+                return self::FAILURE;
             }
 
             $this->info( $unlocked ? "Unlocked IP address: {$ip}" : "No active lockout for IP address: {$ip}" );

@@ -78,6 +78,9 @@ Add it to `config/artisanpack/security-auth.php`:
 The container builds the provider, so tell it about constructor values it can't guess:
 
 ```php
+use App\SecurityAuth\TwoFactor\SmsProvider;
+use Twilio\Rest\Client;
+
 $this->app->bind( SmsProvider::class, fn () => new SmsProvider(
     twilio: new Client( config('services.twilio.sid'), config('services.twilio.token') ),
     fromNumber: config('services.twilio.from'),

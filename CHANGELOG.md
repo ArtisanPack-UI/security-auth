@@ -46,6 +46,8 @@ Several settings and checks never worked and start working with this release. Lo
 - The switches `triggers.*`, `permanent_lockout`, `soft_lockout`, `lockout_duration.progressive`, `whitelist` and `binding.*` work as plain values. The array forms work as before.
 - Requests from locked people and addresses no longer fail with a 500 error, and a page is never redirected to itself.
 - `security:lockout lock` works for people and with `--permanent`.
+- `security:lockout unlock` reports a failure when an observer in the app cancels it, and `--all` no longer skips locks when there are more than 1,000.
+- `rotateSession()` no longer loses the current session when two requests overlap.
 - `clearFailedAttempts()` also clears the `login` trigger that the documentation used.
 - `SessionManager` lists sessions without a `userSessions()` method on the user model, recognises the current session, names browser and system, and can end all other sessions.
 - `AccountLockoutStatus` shows when a lock ends, how long it lasted, and whether it is active.

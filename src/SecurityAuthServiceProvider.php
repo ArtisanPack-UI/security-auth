@@ -147,7 +147,7 @@ class SecurityAuthServiceProvider extends ServiceProvider
 
         // Livewire runs only the middleware it knows on its own requests. Without
         // this, a page that is already open would keep working after its session ended.
-        if ( class_exists( Livewire::class ) ) {
+        if ( class_exists( Livewire::class ) && $this->app->bound( 'livewire' ) ) {
             Livewire::addPersistentMiddleware( [EnsureSessionIsActive::class] );
         }
     }

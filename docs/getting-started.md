@@ -39,12 +39,16 @@ Codes are sent by email. Authenticator apps and recovery codes are not supported
 ```php
 use ArtisanPackUI\SecurityAuth\Facades\TwoFactor;
 
+// After the password, before you redirect to the page for the code:
 TwoFactor::generateChallenge( $user );   // emails a code
 
+// In the request that submits the code:
 if ( TwoFactor::verify( $user, $request->input('code') ) ) {
     session()->put( 'two_factor_verified', true );   // what the `two-factor` middleware looks for
 }
 ```
+
+Don't send and check in the same request: each new code replaces the one before.
 
 You need a page with the route name `two-factor.challenge`. The middleware sends people there.
 

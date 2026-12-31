@@ -26,7 +26,7 @@ Yes. The 2FA flow assumes a session for the challenge UX, but once verified the 
 
 ## What happens to active sessions when an account is locked?
 
-They stay signed in, except on routes with the `check.lockout` middleware, which signs the person out on their next request.
+They stay signed in, except on routes with the `check.lockout` middleware. For a temporary or permanent lock, it signs the person out on their next request. For a soft lock, it only refuses the request, and the person stays signed in.
 
 ## Does account lockout protect against credential stuffing across many accounts?
 
@@ -41,7 +41,7 @@ Yes. The 4 Livewire components are optional — the service surface (services, t
 Two scenarios:
 
 - **From Laravel Fortify.** Keep using Fortify's own challenge. This package can't check authenticator codes or recovery codes. Both packages also add columns with the same names (`two_factor_secret`, `two_factor_recovery_codes`), so the migrations clash.
-- **From a custom implementation.** Set `two_factor_enabled_at` for the people who had 2FA on. They get their codes by email from then on.
+- **From a custom implementation.** First let your app send a code after the password and check it, as in [Two-factor authentication](usage/two-factor.md). Nothing is sent by itself. Then set `two_factor_enabled_at` for the people who had 2FA on. They get their codes by email from then on.
 
 ## Why do the migrations require an existing `users` table?
 

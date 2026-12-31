@@ -215,3 +215,18 @@ it( 'shows every kind of lock', function ( string $type ): void {
 
     Livewire::actingAs( $this->user )->test( AccountLockoutStatus::class )->assertOk();
 } )->with( ['temporary', 'soft', 'permanent'] );
+
+it( 'stops and says so when the app cancels an unlock', function ( array $target, string $output ): void {
+    $this->lockout->lockUser( $this->user, 'Test' );
+    $this->lockout->lockIp( '10.0.0.9', 5, 'Test' );
+    AccountLockout::updating( fn () => false );
+
+    $this->artisan( 'security:lockout', ['action' => 'unlock'] + $target )->expectsOutput( $output )->assertFailed();
+
+    AccountLockout::flushEventListeners();
+    expect( AccountLockout::active()->count() )->toBe( 2 );
+} )->with( [
+    'person'  => [['--user' => 'ann@example.com'], 'Could not unlock user: ann@example.com. Saving was cancelled.'],
+    'address' => [['--ip' => '10.0.0.9'], 'Could not unlock IP address: 10.0.0.9. Saving was cancelled.'],
+    'all'     => [['--all' => true], '2 lockout(s) could not be ended, because saving was cancelled.'],
+] );

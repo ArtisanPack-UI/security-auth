@@ -89,7 +89,7 @@ Nothing calls this for you, `session.active` included. People on mobile networks
 $session = $sessions->rotateSession( $session );
 ```
 
-Gives the record a new ID. It doesn't change Laravel's session ID; call `session()->regenerate()` for that. `shouldRotateSession()` tells you whether `rotation.interval_minutes` has passed.
+Gives the record a new ID. Requests that were already running with the old ID go on with the new one; for this the cache has to be shared between your servers. It doesn't change Laravel's session ID; call `session()->regenerate()` for that. `shouldRotateSession()` tells you whether `rotation.interval_minutes` has passed.
 
 ## Session limit
 

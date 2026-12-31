@@ -213,3 +213,30 @@ it( 'also ends pages that are already open', function ( string $accept, int $sta
     'a browser'           => ['*/*', 302],
     'a request for JSON'  => ['application/json', 401],
 ] );
+
+it( 'keeps a browser signed in when a request overlaps a rotation', function (): void {
+    $old = recordSession( $this->user );
+    $new = $this->manager->rotateSession( $this->manager->rotateSession( $old ) );
+
+    // The overlapping request started with the old ID.
+    $this->actingAs( $this->user )->withSession( ['advanced_session_id' => $old->id] )->get( 'page' )
+        ->assertOk()->assertSessionHas( 'advanced_session_id', $new->id );
+
+    $this->manager->terminateSession( $new->id );
+
+    $this->withSession( ['advanced_session_id' => $old->id] )->get( 'page' )->assertRedirect( 'login' );
+} );
+
+it( 'does not sign out an active person early when the idle timeout is short', function (): void {
+    config( ['artisanpack.security-auth.advanced_sessions.timeouts.idle_minutes' => 1] );
+    $session = recordSession( $this->user );
+    $this->actingAs( $this->user );
+
+    foreach ( range( 1, 3 ) as $request ) {
+        $this->travel( 45 )->seconds();
+        $this->withSession( ['advanced_session_id' => $session->id] )->get( 'page' )->assertOk();
+    }
+
+    $this->travel( 61 )->seconds();
+    $this->withSession( ['advanced_session_id' => $session->id] )->get( 'page' )->assertRedirect( 'login' );
+} );

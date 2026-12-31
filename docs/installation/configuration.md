@@ -83,7 +83,7 @@ An array without `enabled` counts as on. `progressive` in array form goes direct
 
 | Setting | Default | Used by |
 |---|---|---|
-| `binding.ip_address`, `binding.user_agent` | `true` | `validateSessionBindings()`. Also takes `['enabled' => true, 'strictness' => 'subnet']` |
+| `binding.ip_address`, `binding.user_agent` | `true` | `validateSessionBindings()`. Also takes an array, such as `['enabled' => true, 'strictness' => 'subnet']` for `ip_address` (`exact` or `subnet`) and `'browser_only'` for `user_agent` (`exact` or `browser_only`) |
 | `rotation.enabled`, `rotation.interval_minutes` | `true`, `30` | `shouldRotateSession()` |
 | `timeouts.absolute_minutes` | `480` | `createSession()`, and the `session.active` middleware |
 | `timeouts.idle_minutes` | `30` | `isSessionExpired()`, and the `session.active` middleware |
@@ -97,8 +97,8 @@ Nothing here happens by itself. Your app calls these methods or adds the middlew
 ```php
 'step_up_authentication' => [
     'timeout_minutes' => 15,   // how long a confirmation counts
-    'routes'          => [],   // e.g. ['password.confirm' => '/confirm']
+    'routes'          => [],   // e.g. ['login' => '/sign-in', 'password' => ['confirm' => '/confirm']]
 ],
 ```
 
-`routes` maps a route name the middleware uses (`login`, `password.confirm`) to a path of your own.
+`routes` maps a route name the middleware uses (`login`, `password.confirm`) to a path of your own. The dot is a level in the array, so `password.confirm` is written as `'password' => ['confirm' => …]`.

@@ -69,8 +69,12 @@ class EnsureSessionIsActive
             return $this->signOut( $request );
         }
 
-        // Once a minute is precise enough, and saves a write on every request.
-        if ( null === $session->last_activity_at || $session->last_activity_at->lt( now()->subMinute() ) ) {
+        // Once a minute is precise enough, and saves a write on every request. With
+        // a short idle timeout it's a tenth of that, so nobody is signed out early.
+        $idleSeconds = 60 * (int) config( 'artisanpack.security-auth.advanced_sessions.timeouts.idle_minutes', 30 );
+        $interval    = min( 60, intdiv( $idleSeconds, 10 ) );
+
+        if ( null === $session->last_activity_at || $session->last_activity_at->lt( now()->subSeconds( $interval ) ) ) {
             $this->sessionManager->touchSession( $session );
         }
 
