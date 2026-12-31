@@ -17,9 +17,11 @@ namespace ArtisanPackUI\SecurityAuth\Authentication\Session;
 
 use ArtisanPackUI\SecurityAuth\Authentication\Contracts\SessionSecurityInterface;
 use ArtisanPackUI\SecurityAuth\Models\UserSession;
+use ArtisanPackUI\SecurityAuth\Support\FeatureFlag;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -74,16 +76,16 @@ class AdvancedSessionManager implements SessionSecurityInterface
         $config     = config( 'artisanpack.security-auth.advanced_sessions.binding', [] );
 
         // IP address binding
-        if ( $config['ip_address']['enabled'] ?? true ) {
-            $strictness = $config['ip_address']['strictness'] ?? 'subnet';
+        if ( FeatureFlag::isOn( $config['ip_address'] ?? null, true ) ) {
+            $strictness = FeatureFlag::options( $config['ip_address'] ?? null )['strictness'] ?? 'subnet';
             if ( ! $this->validateIpBinding( $session->ip_address, $request->ip(), $strictness ) ) {
                 $violations[] = 'ip_address';
             }
         }
 
         // User agent binding
-        if ( $config['user_agent']['enabled'] ?? true ) {
-            $strictness = $config['user_agent']['strictness'] ?? 'exact';
+        if ( FeatureFlag::isOn( $config['user_agent'] ?? null, true ) ) {
+            $strictness = FeatureFlag::options( $config['user_agent'] ?? null )['strictness'] ?? 'exact';
             if ( ! $this->validateUserAgentBinding( $session->user_agent, $request->userAgent(), $strictness ) ) {
                 $violations[] = 'user_agent_mismatch';
             }
@@ -136,6 +138,11 @@ class AdvancedSessionManager implements SessionSecurityInterface
                 'expires_at'       => $locked->expires_at,
                 'created_at'       => now(),
             ] );
+
+            // A request that started before this one still knows the old ID, and may
+            // store it again when it ends. See getCurrentSession(). Kept before the
+            // old row goes, so that there is no moment without either.
+            Cache::put( $this->rotatedKey( $locked->id ), $newSession->id, now()->addMinutes( $this->idleMinutes() ) );
 
             UserSession::where( 'id', $locked->id )->delete();
 
@@ -192,12 +199,23 @@ class AdvancedSessionManager implements SessionSecurityInterface
     {
         // Look up by Laravel session ID stored in metadata, or by is_current flag
         $customSessionId = session()->get( 'advanced_session_id' );
-        
+
         if ( ! $customSessionId ) {
             return null;
         }
 
-        return UserSession::where( 'id', $customSessionId )->first();
+        $session = UserSession::where( 'id', $customSessionId )->first();
+
+        // Rotated in the meantime: go on with the record that replaced it.
+        while ( ! $session && $customSessionId = Cache::get( $this->rotatedKey( $customSessionId ) ) ) {
+            $session = UserSession::where( 'id', $customSessionId )->first();
+
+            if ( $session ) {
+                session()->put( 'advanced_session_id', $session->id );
+            }
+        }
+
+        return $session;
     }
 
     /**
@@ -257,9 +275,7 @@ class AdvancedSessionManager implements SessionSecurityInterface
 
         // Check idle timeout only if last_activity_at is set
         if ( $session->last_activity_at ) {
-            $idleMinutes = config( 'artisanpack.security-auth.advanced_sessions.timeouts.idle_minutes', 30 );
-
-            return $session->isIdle( $idleMinutes );
+            return $session->isIdle( $this->idleMinutes() );
         }
 
         return false;
@@ -422,5 +438,25 @@ class AdvancedSessionManager implements SessionSecurityInterface
         }
 
         return null;
+    }
+
+    /**
+     * Minutes without activity after which a session has run out.
+     *
+     * @since 1.0.2
+     */
+    protected function idleMinutes(): int
+    {
+        return (int) config( 'artisanpack.security-auth.advanced_sessions.timeouts.idle_minutes', 30 );
+    }
+
+    /**
+     * Cache key under which the ID that replaced a rotated one is kept.
+     *
+     * @since 1.0.2
+     */
+    protected function rotatedKey( string $sessionId ): string
+    {
+        return 'security-auth:rotated-session:' . hash( 'sha256', $sessionId );
     }
 }

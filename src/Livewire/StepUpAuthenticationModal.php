@@ -16,10 +16,15 @@ declare( strict_types=1 );
 namespace ArtisanPackUI\SecurityAuth\Livewire;
 
 use ArtisanPackUI\SecurityAuth\Http\Middleware\StepUpAuthentication;
+use ArtisanPackUI\SecurityAuth\TwoFactor\TwoFactorManager;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\On;
 use Livewire\Component;
+use Throwable;
 
 class StepUpAuthenticationModal extends Component
 {
@@ -37,24 +42,27 @@ class StepUpAuthenticationModal extends Component
 
     public ?string $error = null;
 
+    public bool $codeSent = false;
+
     public function mount(): void
     {
         $this->loadAvailableMethods();
     }
 
     #[On( 'step-up-required' )]
+    #[On( 'open-step-up' )]
     public function openModal( ?string $redirectUrl = null ): void
     {
         $this->redirectUrl = $this->safeRedirect( $redirectUrl ?? session( 'step_up_intended_url' ) );
         $this->loadAvailableMethods();
-        $this->reset( ['password', 'code', 'error'] );
+        $this->reset( ['password', 'code', 'error', 'codeSent'] );
         $this->show = true;
     }
 
     public function closeModal(): void
     {
         $this->show = false;
-        $this->reset( ['password', 'code', 'error'] );
+        $this->reset( ['password', 'code', 'error', 'codeSent'] );
     }
 
     public function loadAvailableMethods(): void
@@ -67,7 +75,7 @@ class StepUpAuthenticationModal extends Component
 
         $this->availableMethods = ['password'];
 
-        if ( method_exists( $user, 'hasTwoFactorEnabled' ) && $user->hasTwoFactorEnabled() ) {
+        if ( $this->canUseTwoFactor( $user ) ) {
             $this->availableMethods[] = '2fa';
         }
 
@@ -99,7 +107,13 @@ class StepUpAuthenticationModal extends Component
             return;
         }
 
-        if ( ! Hash::check( $this->password, $user->password ) ) {
+        if ( $this->tooManyTries( $user ) ) {
+            $this->password = '';
+
+            return;
+        }
+
+        if ( ! Hash::check( $this->password, (string) $user->getAuthPassword() ) ) {
             $this->error    = 'Invalid password.';
             $this->password = '';
 
@@ -109,10 +123,48 @@ class StepUpAuthenticationModal extends Component
         $this->completeStepUp();
     }
 
+    /**
+     * Send a code through the default two-factor provider.
+     *
+     * @since 1.0.2
+     */
+    public function sendCode(): void
+    {
+        $user = Auth::user();
+
+        if ( ! $user || ! $this->sendsCodes() || ! $this->canUseTwoFactor( $user ) ) {
+            return;
+        }
+
+        try {
+            app( TwoFactorManager::class )->provider()->generateChallenge( $user );
+
+            $this->error    = null;
+            $this->codeSent = true;
+        } catch ( Throwable $e ) {
+            Log::warning( 'A step-up code could not be sent', ['error' => $e->getMessage()] );
+
+            $this->error = __( 'We couldn’t send a code. Please try again later.' );
+        }
+    }
+
+    /**
+     * Whether codes come from the two-factor provider, and not from the app's
+     * own `validateTwoFactorCode()` method on the user model.
+     *
+     * @since 1.0.2
+     */
+    public function sendsCodes(): bool
+    {
+        $user = Auth::user();
+
+        return null !== $user && ! method_exists( $user, 'validateTwoFactorCode' );
+    }
+
     public function verify2fa(): void
     {
         $this->validate( [
-            'code' => 'required|string|size:6',
+            'code' => 'required|string|max:64',
         ] );
 
         $user = Auth::user();
@@ -123,17 +175,28 @@ class StepUpAuthenticationModal extends Component
             return;
         }
 
-        // Use the TwoFactorService if available
-        if ( method_exists( $user, 'validateTwoFactorCode' ) ) {
-            if ( ! $user->validateTwoFactorCode( $this->code ) ) {
-                $this->error = 'Invalid verification code.';
-                $this->code  = '';
-
-                return;
-            }
-        } else {
+        if ( ! $this->canUseTwoFactor( $user ) ) {
             $this->error = 'Two-factor authentication is not configured.';
             $this->code  = '';
+
+            return;
+        }
+
+        if ( $this->tooManyTries( $user ) ) {
+            $this->code = '';
+
+            return;
+        }
+
+        $code  = trim( $this->code );
+        $valid = $this->sendsCodes()
+            ? app( TwoFactorManager::class )->provider()->verify( $user, $code )
+            : $user->validateTwoFactorCode( $code );
+
+        if ( ! $valid ) {
+            $this->error = 'Invalid verification code.';
+            $this->code  = '';
+
             return;
         }
 
@@ -163,7 +226,7 @@ class StepUpAuthenticationModal extends Component
     {
         return match ( $method ) {
             'password'  => 'Password',
-            '2fa'       => 'Authenticator App',
+            '2fa'       => 'Two-factor code',
             'webauthn'  => 'Security Key',
             'biometric' => 'Biometric',
             default     => ucfirst( $method ),
@@ -190,6 +253,14 @@ class StepUpAuthenticationModal extends Component
     {
         StepUpAuthentication::complete();
 
+        RateLimiter::clear( $this->triesKey( Auth::user() ) );
+
+        // The property can be set from the browser, so it is checked again.
+        $this->redirectUrl = $this->safeRedirect( $this->redirectUrl );
+
+        // Used once. Otherwise a later confirmation would lead to the old page.
+        session()->forget( 'step_up_intended_url' );
+
         $this->show = false;
 
         if ( $this->redirectUrl ) {
@@ -200,23 +271,79 @@ class StepUpAuthenticationModal extends Component
     }
 
     /**
-     * Whitelist redirect targets to internal paths or same-host URLs to avoid
-     * an open-redirect via the Livewire event payload.
+     * Whether this person can confirm with a two-factor code.
+     *
+     * @since 1.0.2
+     */
+    protected function canUseTwoFactor( Authenticatable $user ): bool
+    {
+        if ( ! method_exists( $user, 'hasTwoFactorEnabled' ) || ! $user->hasTwoFactorEnabled() ) {
+            return false;
+        }
+
+        if ( method_exists( $user, 'validateTwoFactorCode' ) ) {
+            return true;
+        }
+
+        try {
+            app( TwoFactorManager::class )->provider();
+
+            return true;
+        } catch ( Throwable ) {
+            return false;
+        }
+    }
+
+    /**
+     * Count a try, and stop after five wrong ones in 15 minutes.
+     *
+     * @since 1.0.2
+     */
+    protected function tooManyTries( Authenticatable $user ): bool
+    {
+        $key = $this->triesKey( $user );
+
+        // Counted first, so that requests at the same moment can't share a try.
+        if ( RateLimiter::hit( $key, 900 ) > 5 ) {
+            $this->error = __( 'Too many tries. Please try again in :minutes minute(s).', [
+                'minutes' => (int) ceil( RateLimiter::availableIn( $key ) / 60 ),
+            ] );
+
+            return true;
+        }
+
+        return false;
+    }
+
+    protected function triesKey( ?Authenticatable $user ): string
+    {
+        return 'step-up:' . $user?->getAuthIdentifier();
+    }
+
+    /**
+     * Allow only paths in this app and web addresses on its host, to avoid
+     * an open redirect through the Livewire event payload.
      */
     protected function safeRedirect( ?string $url ): ?string
     {
-        if ( null === $url || '' === $url ) {
+        // Browsers read a backslash as a slash and drop tabs and line breaks,
+        // so `/\host` and `/<tab>/host` would lead to another site.
+        if ( null === $url || '' === $url || 1 === preg_match( '/[\x00-\x20\x7F\\\\]/', $url ) ) {
             return null;
         }
 
-        if ( str_starts_with( $url, '/' ) && ! str_starts_with( $url, '//' ) ) {
-            return $url;
+        if ( str_starts_with( $url, '/' ) ) {
+            return str_starts_with( $url, '//' ) ? null : $url;
         }
 
         $parsed = parse_url( $url );
         $appUrl = parse_url( (string) config( 'app.url' ) );
 
         if ( ! $parsed || empty( $parsed['host'] ) || empty( $appUrl['host'] ?? null ) ) {
+            return null;
+        }
+
+        if ( ! in_array( strtolower( $parsed['scheme'] ?? '' ), ['http', 'https'], true ) || isset( $parsed['user'] ) ) {
             return null;
         }
 

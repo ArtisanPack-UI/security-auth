@@ -17,18 +17,22 @@ $lockoutManager = app( AccountLockoutInterface::class );
 
 // On failed login
 $result = $lockoutManager->recordFailedAttempt(
-    trigger: 'login',
+    trigger: 'failed_login',
     user: $user,                   // optional — pass null for anonymous attempts
     ipAddress: $request->ip(),
 );
 
-// $result contains: ['locked' => bool, 'attempts' => int, 'remaining' => int]
+// $result contains: ['locked' => bool, 'lockout' => ?AccountLockout, 'attempts_remaining' => int]
 if ( $result['locked'] ) {
     // user just hit the lockout threshold — refuse login
 }
 ```
 
-If the attempt threshold is hit within the configured window, `recordFailedAttempt` automatically locks the user (and the IP if `lockout_ip` is on).
+Five tries in 15 minutes lock the person. With `user: null` they lock the address instead. A lock of a person keeps the address for your records, but doesn't lock other people at that address.
+
+`trigger` should be one of the names under `account_lockout.triggers`. Tries are counted for each combination of person and address, so guesses from many addresses are not added up.
+
+The first lock of a day is a soft one, and later ones are temporary and get longer. Permanent locks happen only when `permanent_lockout` is on. See [Configuration](../installation/configuration.md).
 
 ## Clearing failed attempts
 
@@ -47,7 +51,7 @@ $lockoutManager->clearFailedAttempts(
 $lockoutManager->lockUser(
     user: $user,
     reason: 'Suspicious activity detected',
-    lockoutType: 'temporary',         // temporary | permanent
+    lockoutType: 'temporary',         // temporary | soft | permanent
     durationMinutes: 60,
     metadata: ['source' => 'admin'],
 );
@@ -75,13 +79,15 @@ $activeLockout = $lockoutManager->getUserLockout( $user );  // ?AccountLockout
 
 ## Middleware
 
-`check.lockout` aborts 403 for locked users and 429 for locked IPs:
-
 ```php
 Route::middleware(['auth', 'check.lockout'])->group(function (): void {
     // gated routes
 });
 ```
+
+- **Temporary and permanent locks:** a locked person is signed out and sent to the `login` route with an `error` message in the session. A locked address is sent there too. API requests get a 423 answer.
+- **Soft locks:** pages answer 423, and forms go back with a `warning`. The session has `require_captcha`, but the package has no CAPTCHA; your app has to show and check one. The lock ends by itself.
+- A page is never redirected to itself. If the `login` route has the middleware too, it answers 423.
 
 ## Lockout history
 
@@ -104,17 +110,16 @@ php artisan security:lockout list
 php artisan security:lockout list --user=user@example.com
 php artisan security:lockout lock --user=user@example.com --duration=60 --reason="..."
 php artisan security:lockout unlock --user=user@example.com
-php artisan security:lockout clear-attempts --user=user@example.com
 ```
 
 ## Events
 
-`AccountLocked` fires when a lock is applied. Subscribe to alert / notify:
+`AccountLocked` fires when failed attempts lock a person or an address. `lockUser()`, `lockIp()` and the command don't fire it. `$event->user` is null for an address:
 
 ```php
 use ArtisanPackUI\SecurityAuth\Events\AccountLocked;
 
 Event::listen( AccountLocked::class, function ( AccountLocked $event ): void {
-    Notification::send( $event->user, new AccountLockedNotification( $event->lockout ) );
+    $event->user?->notify( new AccountLockedNotification( $event->lockout ) );
 } );
 ```

@@ -13,8 +13,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 
 interface TwoFactorProvider
 {
-    public function getName(): string;
-    public function sendChallenge( Authenticatable $user ): void;
+    public function generateChallenge( Authenticatable $user ): void;
     public function verify( Authenticatable $user, string $code ): bool;
 }
 ```
@@ -36,12 +35,7 @@ class SmsProvider implements TwoFactorProvider
         protected string $fromNumber,
     ) {}
 
-    public function getName(): string
-    {
-        return 'sms';
-    }
-
-    public function sendChallenge( Authenticatable $user ): void
+    public function generateChallenge( Authenticatable $user ): void
     {
         $code = str_pad( (string) random_int( 0, 999_999 ), 6, '0', STR_PAD_LEFT );
 
@@ -69,35 +63,42 @@ class SmsProvider implements TwoFactorProvider
 
 ## Registering the provider
 
+Add it to `config/artisanpack/security-auth.php`:
+
 ```php
-use ArtisanPackUI\SecurityAuth\TwoFactor\TwoFactorManager;
+'two_factor' => [
+    'default'   => env( 'TWO_FACTOR_PROVIDER', 'email' ),
+    'providers' => [
+        'email' => ['driver' => EmailProvider::class],
+        'sms'   => ['driver' => \App\SecurityAuth\TwoFactor\SmsProvider::class],
+    ],
+],
+```
+
+The container builds the provider, so tell it about constructor values it can't guess:
+
+```php
 use App\SecurityAuth\TwoFactor\SmsProvider;
 use Twilio\Rest\Client;
 
-$this->app->afterResolving( TwoFactorManager::class, function ( TwoFactorManager $manager ): void {
-    $manager->extend( new SmsProvider(
-        twilio: new Client( config('services.twilio.sid'), config('services.twilio.token') ),
-        fromNumber: config('services.twilio.from'),
-    ) );
-} );
+$this->app->bind( SmsProvider::class, fn () => new SmsProvider(
+    twilio: new Client( config('services.twilio.sid'), config('services.twilio.token') ),
+    fromNumber: config('services.twilio.from'),
+) );
 ```
 
 Now usable:
 
 ```php
-TwoFactor::provider('sms')->sendChallenge( $user );
+TwoFactor::provider('sms')->generateChallenge( $user );
 TwoFactor::provider('sms')->verify( $user, $code );
 ```
 
-To make SMS the default:
-
-```php
-'two_factor' => ['default_provider' => 'sms'],
-```
+Set `TWO_FACTOR_PROVIDER=sms` to make it the default. The step-up dialog then uses it too.
 
 ## Conventions
 
 - **Don't store secrets in plaintext.** If your provider keeps state (codes, salts, etc.), use `Cache` with a TTL, not the DB.
 - **Hash-compare codes.** `hash_equals` over `===` to avoid timing attacks.
 - **Single-use codes.** `Cache::pull()` rather than `Cache::get()` so a verified code can't be replayed.
-- **Rate limit `sendChallenge`.** Each call costs you money (Twilio, etc.) and a stream of requests could be abused. Wrap with Laravel's `RateLimiter`.
+- **Rate limit `generateChallenge` and `verify`.** The package limits only its own email provider. Each challenge costs you money (Twilio, etc.) and a stream of requests could be abused. Wrap with Laravel's `RateLimiter`.

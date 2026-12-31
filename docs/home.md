@@ -4,16 +4,16 @@ title: ArtisanPack UI Security Auth Documentation
 
 # ArtisanPack UI Security Auth
 
-Authentication security for Laravel: two-factor auth (email + TOTP), password complexity and breach checking, account lockout, advanced session management, and step-up authentication.
+Authentication security for Laravel: two-factor auth by email, password complexity and breach checking, account lockout, advanced session management, and step-up authentication.
 
 This package is part of the **ArtisanPack UI Security 2.0** split.
 
 ## What's in this package
 
-- **Two-factor authentication** — `TwoFactor` Facade, email + TOTP providers, recovery codes, trait for User models
-- **Password security** — complexity rules, HaveIBeenPwned breach checks, history enforcement, expiration tracking
+- **Two-factor authentication** — `TwoFactor` Facade, an email provider, a contract for your own providers, trait for User models
+- **Password security** — complexity rules, HaveIBeenPwned breach checks, password history, expiration dates
 - **Account lockout** — user + IP-level lockouts with configurable durations
-- **Session management** — bindings, rotation, concurrent limits, programmatic termination
+- **Session management** — a record of sign-ins, and helpers for bindings, rotation, limits and ending sessions
 - **Step-up authentication** — fresh credential challenge for sensitive operations
 - **4 Livewire components** with shipped Blade views
 

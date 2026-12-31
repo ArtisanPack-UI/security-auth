@@ -150,6 +150,10 @@ class PasswordStrengthMeter extends Component
      */
     public function render()
     {
+        // Livewire 3 doesn't call updatedPassword() when a parent changes the
+        // property, so the score is worked out on every render.
+        $this->updatedPassword();
+
         return view( 'security-auth::livewire.password-strength-meter' );
     }
 
@@ -196,7 +200,7 @@ class PasswordStrengthMeter extends Component
     {
         $config = config( 'artisanpack.security-auth.passwordSecurity.complexity', [] );
 
-        $this->requirements['length']['met']    = strlen( $this->password ) >= ( $config['minLength'] ?? 8 );
+        $this->requirements['length']['met']    = mb_strlen( $this->password ) >= ( $config['minLength'] ?? 8 );
         $this->requirements['uppercase']['met'] = (bool) preg_match( '/[A-Z]/', $this->password );
         $this->requirements['lowercase']['met'] = (bool) preg_match( '/[a-z]/', $this->password );
         $this->requirements['number']['met']    = (bool) preg_match( '/[0-9]/', $this->password );

@@ -16,7 +16,9 @@ declare( strict_types=1 );
 namespace ArtisanPackUI\SecurityAuth\Livewire;
 
 use ArtisanPackUI\SecurityAuth\Authentication\Session\AdvancedSessionManager;
+use ArtisanPackUI\SecurityAuth\Models\UserSession;
 use Exception;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Livewire\Component;
@@ -45,38 +47,40 @@ class SessionManager extends Component
     {
         $user = Auth::user();
 
-        if ( ! $user || ! method_exists( $user, 'userSessions' ) ) {
+        $this->sessions         = [];
+        $this->currentSessionId = null;
+
+        if ( ! $user ) {
             return;
         }
 
-        $currentSessionToken = session( 'user_session_token' );
+        $this->currentSessionId = $this->findCurrentSessionId( $user );
 
-        $this->sessions = $user->userSessions()
-            ->active()
-            ->orderBy( 'last_activity_at', 'desc' )
-            ->get()
-            ->map( function ( $session ) use ( $currentSessionToken ) {
-                $isCurrent = $session->session_token === $currentSessionToken;
-
-                if ( $isCurrent ) {
-                    $this->currentSessionId = $session->id;
-                }
+        $this->sessions = $this->sessionManager->getUserSessions( $user )
+            ->map( function ( UserSession $session ): array {
+                $agent      = $session->getParsedUserAgent();
+                $browser    = $agent['browser'] ?? __( 'Unknown browser' );
+                $platform   = $agent['os'] ?? __( 'Unknown system' );
+                $deviceType = $this->guessDeviceType( (string) $session->user_agent );
 
                 return [
                     'id'            => $session->id,
+                    'device'        => __( ':browser on :system', ['browser' => $browser, 'system' => $platform] ),
                     'ip_address'    => $session->ip_address,
-                    'browser'       => $session->browser ?? 'Unknown',
-                    'platform'      => $session->platform ?? 'Unknown',
-                    'device_type'   => $session->device_type ?? 'desktop',
-                    'device_icon'   => $this->getDeviceIcon( $session->device_type ?? 'desktop' ),
-                    'location'      => $this->formatLocation( $session ),
-                    'is_current'    => $isCurrent,
-                    'started_at'    => $session->created_at->format( 'M j, Y g:i A' ),
+                    'browser'       => $browser,
+                    'platform'      => $platform,
+                    'device_type'   => $deviceType,
+                    'device_icon'   => $this->getDeviceIcon( $deviceType ),
+                    'location'      => $session->getLocationDisplay(),
+                    'auth_method'   => $session->auth_method,
+                    'is_current'    => $session->id === $this->currentSessionId,
+                    'started_at'    => $session->created_at?->format( 'M j, Y g:i A' ),
                     'last_activity' => $session->last_activity_at?->diffForHumans() ?? 'Unknown',
                     'expires_at'    => $session->expires_at?->format( 'M j, Y g:i A' ),
                 ];
             } )
-            ->toArray();
+            ->values()
+            ->all();
     }
 
     public function confirmTerminate( string $sessionId ): void
@@ -91,8 +95,15 @@ class SessionManager extends Component
 
     public function terminateSession( string $sessionId ): void
     {
-        // Prevent terminating current session from here
-        if ( $sessionId === $this->currentSessionId ) {
+        $user = Auth::user();
+
+        if ( ! $user ) {
+            return;
+        }
+
+        // Prevent terminating current session from here. Looked up again,
+        // because the public property can be changed in the browser.
+        if ( $sessionId === $this->findCurrentSessionId( $user ) ) {
             session()->flash( 'error', 'Use the logout function to end your current session.' );
             $this->terminatingSessionId = null;
 
@@ -100,8 +111,18 @@ class SessionManager extends Component
         }
 
         try {
-            $this->sessionManager->terminateSession( $sessionId );
-            session()->flash( 'success', 'Session has been terminated.' );
+            // Only a person's own sessions; the ID comes from the browser.
+            $isOwn = UserSession::where( 'id', $sessionId )
+                ->where( 'user_id', $user->getAuthIdentifier() )
+                ->exists();
+
+            if ( $isOwn ) {
+                $this->sessionManager->terminateSession( $sessionId );
+                session()->flash( 'success', 'Session has been terminated.' );
+            } else {
+                session()->flash( 'error', 'That session has already ended.' );
+            }
+
             $this->loadSessions();
         } catch ( Exception $e ) {
             Log::error( 'SessionManager::terminateSession failed', [
@@ -123,9 +144,9 @@ class SessionManager extends Component
         }
 
         try {
-            $count = $this->sessionManager->terminateAllUserSessions(
+            $count = $this->sessionManager->terminateOtherSessions(
                 $user,
-                except: $this->currentSessionId,
+                $this->findCurrentSessionId( $user ) ?? '',
             );
 
             session()->flash( 'success', "{$count} session(s) have been terminated." );
@@ -153,14 +174,29 @@ class SessionManager extends Component
         };
     }
 
-    protected function formatLocation( $session ): string
+    /**
+     * The ID of this browser's own recorded session, if it has one.
+     *
+     * @since 1.0.2
+     */
+    protected function findCurrentSessionId( Authenticatable $user ): ?string
     {
-        $parts = array_filter( [
-            $session->city,
-            $session->region,
-            $session->country,
-        ] );
+        $session = $this->sessionManager->getCurrentSession( request() );
 
-        return implode( ', ', $parts ) ?: 'Unknown location';
+        return $session && (string) $session->user_id === (string) $user->getAuthIdentifier() ? $session->id : null;
+    }
+
+    /**
+     * Guess the kind of device from the user agent.
+     *
+     * @since 1.0.2
+     */
+    protected function guessDeviceType( string $userAgent ): string
+    {
+        return match ( true ) {
+            str_contains( $userAgent, 'iPad' ), str_contains( $userAgent, 'Tablet' )   => 'tablet',
+            str_contains( $userAgent, 'Mobile' ), str_contains( $userAgent, 'iPhone' ) => 'mobile',
+            default                                                                    => 'desktop',
+        };
     }
 }

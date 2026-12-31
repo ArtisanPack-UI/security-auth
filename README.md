@@ -1,20 +1,20 @@
 # ArtisanPack UI — Security Auth
 
-Authentication security for Laravel: two-factor authentication (email + TOTP), password complexity rules, HaveIBeenPwned breach checking, password history, account lockout, advanced session management, and step-up authentication.
+Authentication security for Laravel: two-factor authentication by email, password complexity rules, HaveIBeenPwned breach checking, password history, account lockout, advanced session management, and step-up authentication.
 
 This package is part of the **ArtisanPack UI Security 2.0** split — the auth-focused features previously bundled inside `artisanpack-ui/security` (1.x) live here in 2.0+.
 
 ## Features
 
-- **Two-factor authentication** — `TwoFactor` Facade with `EmailProvider` (default) and Google2FA-backed TOTP. Trait `TwoFactorAuthenticatable` for User models. `TwoFactorCodeMailable` for email delivery.
-- **Password security** (`PasswordSecurityService`) — complexity rules, breach checking via HaveIBeenPwned, history enforcement, expiration tracking. Drop-in `Rule` classes: `PasswordComplexity`, `NotCompromised`, `PasswordHistoryRule`, `PasswordPolicy`.
+- **Two-factor authentication** — `TwoFactor` Facade with an `EmailProvider`, and a contract for providers of your own. Trait `TwoFactorAuthenticatable` for User models. `TwoFactorCodeMailable` for email delivery.
+- **Password security** (`PasswordSecurityService`) — complexity rules, breach checking via HaveIBeenPwned, password history, expiration dates. Drop-in `Rule` classes: `PasswordComplexity`, `NotCompromised`, `PasswordHistoryRule`, `PasswordPolicy`.
 - **Account lockout** (`AccountLockoutManager`) — user-level and IP-level lockouts with configurable durations, failed-attempt tracking, lockout history.
-- **Advanced session management** (`AdvancedSessionManager`) — session bindings (IP / UA), concurrent session limits, session rotation, programmatic termination.
-- **Middleware** — `two-factor`, `password.policy`, `check.lockout`, `step-up`.
+- **Advanced session management** (`AdvancedSessionManager`) — a record of each sign-in, with helpers for bindings (IP / UA), session limits, rotation and ending sessions. Your app calls them.
+- **Middleware** — `two-factor`, `password.policy`, `check.lockout`, `step-up`, `session.active`.
 - **Livewire components** — `PasswordStrengthMeter`, `AccountLockoutStatus`, `SessionManager`, `StepUpAuthenticationModal` with shipped Blade views (plain HTML + Tailwind, no `livewire-ui-components` dep).
 - **Eloquent models** — `AccountLockout`, `PasswordHistory`, `UserSession`.
 - **Migrations** — adds 2FA columns to `users`, plus tables for password history, user sessions, and account lockouts.
-- **Artisan command** — `security:lockout` (manage account lockouts: list, lock, unlock, clear).
+- **Artisan command** — `security:lockout` (manage account lockouts: list, lock, unlock).
 - **Events** — `AccountLocked`.
 
 ## Installation
@@ -48,15 +48,19 @@ class User extends Authenticatable
 ```php
 use ArtisanPackUI\SecurityAuth\Facades\TwoFactor;
 
-// Generate secret + recovery codes (e.g. during 2FA setup)
-$user->generateTwoFactorSecret();
-$user->generateRecoveryCodes();
+// Turn two-factor on
+$user->forceFill( ['two_factor_enabled_at' => now()] )->save();
 
-// Verify a code (e.g. during login challenge)
+// After the password: send a code by email
+TwoFactor::generateChallenge( $user );
+
+// In the request that submits the code. Don't send again here, a new code replaces the old one
 if ( TwoFactor::verify( $user, $request->input('code') ) ) {
-    // success
+    session()->put( 'two_factor_verified', true );
 }
 ```
+
+> **Note:** Authenticator apps and recovery codes are not supported yet. See [Two-factor authentication](docs/usage/two-factor.md).
 
 ### Validate a password with full policy
 
@@ -68,7 +72,7 @@ $request->validate([
 ]);
 ```
 
-`PasswordPolicy` is a composite that runs complexity + breach check + history checks together. Use individual rules (`PasswordComplexity`, `NotCompromised`, `PasswordHistoryRule`) for finer control.
+`PasswordPolicy` checks for 8 characters, mixed case, numbers and symbols, and for known breaches. It doesn't read the complexity settings and doesn't check history. Use the individual rules (`PasswordComplexity`, `NotCompromised`, `PasswordHistoryRule`) or the `password.policy` middleware for those.
 
 ### Apply middleware
 
@@ -89,13 +93,13 @@ Route::middleware('step-up')->group(function (): void {
 ### Mount a Livewire component
 
 ```blade
-<livewire:password-strength-meter wire:model="password" />
+<livewire:password-strength-meter :password="$password" />
 <livewire:account-lockout-status />
 <livewire:session-manager />
 <livewire:step-up-authentication-modal />
 ```
 
-The four shipped Blade views render in plain HTML + Tailwind. Publish + override to customize.
+The four shipped Blade views render in plain HTML + Tailwind. Publish them with the `security-auth-views` tag to customize.
 
 ## Documentation
 
@@ -112,7 +116,7 @@ The four shipped Blade views render in plain HTML + Tailwind. Publish + override
 
 - PHP 8.2+
 - Laravel 10 / 11 / 12 / 13
-- `pragmarx/google2fa-laravel: ^2.3 | ^3.0` (pulled in automatically) for TOTP 2FA
+- `pragmarx/google2fa-laravel: ^2.3 | ^3.0` (pulled in automatically), used only to generate secrets
 
 ## Sibling packages
 

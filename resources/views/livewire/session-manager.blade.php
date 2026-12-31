@@ -7,7 +7,7 @@
 <div class="space-y-4">
     <div class="flex justify-between items-center">
         <h2 class="text-xl font-bold">{{ __( 'Active sessions' ) }}</h2>
-        @if ( count( $sessions ) > 1 )
+        @if ( collect( $sessions )->where( 'id', '!=', $currentSessionId )->isNotEmpty() )
             <button
                 type="button"
                 wire:click="terminateAllOtherSessions"
@@ -18,6 +18,12 @@
             </button>
         @endif
     </div>
+
+    @if ( session()->has( 'success' ) )
+        <p role="status" class="text-sm text-green-700">{{ session( 'success' ) }}</p>
+    @elseif ( session()->has( 'error' ) )
+        <p role="alert" class="text-sm text-red-700">{{ session( 'error' ) }}</p>
+    @endif
 
     @if ( empty( $sessions ) )
         <p class="text-sm text-gray-500">{{ __( 'No active sessions.' ) }}</p>
@@ -72,7 +78,9 @@
                         </div>
 
                         <div>
-                            @if ( $isTerminating )
+                            @if ( $isCurrent )
+                                {{-- Ending this one is what the app's own sign-out is for. --}}
+                            @elseif ( $isTerminating )
                                 <div class="flex gap-2">
                                     <button
                                         type="button"
@@ -94,9 +102,9 @@
                                     type="button"
                                     wire:click="confirmTerminate({{ json_encode($session['id']) }})"
                                     class="text-sm text-red-600 hover:text-red-800 font-medium"
-                                    aria-label="{{ $isCurrent ? __( 'Sign out of this current session' ) : __( 'Sign out of this session' ) }}"
+                                    aria-label="{{ __( 'Sign out of :device', ['device' => $session['device'] ?? __( 'Unknown device' )] ) }}"
                                 >
-                                    {{ $isCurrent ? __( 'Sign out this session' ) : __( 'Sign out' ) }}
+                                    {{ __( 'Sign out' ) }}
                                 </button>
                             @endif
                         </div>

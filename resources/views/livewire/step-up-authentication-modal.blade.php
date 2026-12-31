@@ -4,8 +4,8 @@
     Plain HTML + Tailwind by design — this package does not depend on
     artisanpack-ui/livewire-ui-components.
 
-    Renders only when $show is true. The host app dispatches `open-step-up`
-    (with optional redirect URL) to open it, or calls `openModal()` directly.
+    Renders only when $show is true. The host app dispatches `step-up-required`
+    or `open-step-up` (with an optional `redirectUrl`) to open it, or calls `openModal()` directly.
 --}}
 <div>
     @if ( $show )
@@ -96,6 +96,16 @@
                             </div>
                         </form>
                     @elseif ( $method === '2fa' )
+                        @if ( $this->sendsCodes() )
+                            <div class="mb-4">
+                                <p role="status" class="text-sm text-gray-600 mb-2">
+                                    {{ $codeSent ? __( 'We’ve sent you a code.' ) : __( 'We’ll send you a code to enter below.' ) }}
+                                </p>
+                                <button type="button" wire:click="sendCode" class="px-4 py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-300 text-sm font-medium rounded-md">
+                                    {{ $codeSent ? __( 'Send a new code' ) : __( 'Send me a code' ) }}
+                                </button>
+                            </div>
+                        @endif
                         <form wire:submit.prevent="verify2fa">
                             <label for="step-up-code" class="block text-sm font-medium text-gray-700 mb-1">
                                 {{ __( 'Two-factor code' ) }}

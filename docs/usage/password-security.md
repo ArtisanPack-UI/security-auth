@@ -9,11 +9,11 @@ title: Password Security
 - `PasswordComplexity` — length, uppercase, lowercase, numbers, symbols
 - `NotCompromised` — HaveIBeenPwned breach check
 - `PasswordHistoryRule` — disallow reuse of previous N passwords
-- `PasswordPolicy` — composite of all three plus expiration check
+- `PasswordPolicy` — at least 8 characters, mixed case, numbers and symbols, plus the breach check. It doesn't read the `complexity` settings, and doesn't check history or expiration
 
 ## Use the composite rule
 
-The simplest path — all checks in one rule:
+The simplest path:
 
 ```php
 use ArtisanPackUI\SecurityAuth\Rules\PasswordPolicy;
@@ -34,7 +34,7 @@ $request->validate([
     'password' => [
         'required',
         'confirmed',
-        new PasswordComplexity,
+        new PasswordComplexity( $user ),
         new NotCompromised,
         new PasswordHistoryRule( $user ),
     ],
@@ -55,7 +55,9 @@ app( PasswordSecurityServiceInterface::class )
     ->recordPassword( $user->password, $user );
 ```
 
-The service writes a `PasswordHistory` row. The `PasswordHistoryRule` checks against the configured `history_count` previous entries.
+The service writes a `PasswordHistory` row and keeps the last `passwordSecurity.history.count`.
+
+> **Note:** `PasswordHistoryRule` works only if your user model has a `passwordExistsInHistory( string $password ): bool` method. Without it the rule accepts everything. `PasswordSecurityService::isInHistory( $password, $user )` and the `password.policy` middleware need no method on the model.
 
 ## Checking against HaveIBeenPwned without writing
 
@@ -73,25 +75,24 @@ if ( $service->isCompromised( $password ) ) {
 
 ## Expiration
 
-`PasswordSecurityService::isExpired($user)` and `daysUntilExpiration($user)` check against the configured `expire_after_days`. Combine with the `password.policy` middleware to force a reset when expired:
+`isExpired( $user )` and `daysUntilExpiration( $user )` read the `password_expires_at` column, which needs a `datetime` cast on your model. `isExpired()` also needs `passwordSecurity.expiration.enabled`.
+
+The package doesn't fill the column, and doesn't ask anyone for a new password. Do both in your app:
 
 ```php
-Route::middleware(['auth', 'password.policy'])->group(function (): void {
-    // Routes here redirect to a "change your password" flow when
-    // the user's password is expired or doesn't meet current policy.
-});
+if ( app( PasswordSecurityServiceInterface::class )->isExpired( $user ) ) {
+    return redirect()->route( 'password.edit' );
+}
 ```
 
 ## Disabling individual checks
 
-Configure thresholds to 0 / false to disable a specific check:
-
 ```php
-'password_security' => [
-    'breach_check'      => false,   // skip HIBP
-    'history_count'     => 0,       // allow reuse
-    'expire_after_days' => 0,       // never expire
+'passwordSecurity' => [
+    'breachChecking' => ['enabled' => false],   // skip HaveIBeenPwned
+    'history'        => ['enabled' => false],   // allow reuse
+    'expiration'     => ['enabled' => false],   // never expire
 ],
 ```
 
-Even with checks disabled the rules don't throw — they simply pass.
+The rules then simply pass. Keep the other keys of these sections in your published config.

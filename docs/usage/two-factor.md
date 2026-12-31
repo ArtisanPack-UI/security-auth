@@ -4,12 +4,9 @@ title: Two-Factor Authentication
 
 # Two-Factor Authentication
 
-`TwoFactorManager` (resolved via the `TwoFactor` Facade) supports two providers out of the box:
+`TwoFactorManager` (resolved via the `TwoFactor` Facade) sends a six-digit code by email and checks it.
 
-- `EmailProvider` — emails a numeric code; simpler deploy, less secure
-- `Google2faProvider` — TOTP via `pragmarx/google2fa`; better security, requires authenticator app
-
-Pick the default via `config('artisanpack.security-auth.two_factor.default_provider')`. Switch per-call to use the other.
+> **Note:** Authenticator apps (TOTP) and recovery codes are not supported yet. The trait can generate a secret and recovery codes, but nothing accepts them. Don't show them to people. You can add an authenticator check with a [provider of your own](../advanced/custom-2fa-providers.md).
 
 ## Enable on a User model
 
@@ -22,67 +19,51 @@ class User extends Authenticatable
 }
 ```
 
-This adds three columns (via migration) and four methods:
-- `getTwoFactorEnabledAttribute(): bool`
-- `hasTwoFactorEnabled(): bool`
-- `generateTwoFactorSecret(): void`
-- `generateRecoveryCodes(): void`
-
-## Generating secrets and recovery codes
+The migration adds `two_factor_secret`, `two_factor_recovery_codes` and `two_factor_enabled_at`. A person has two-factor on when `two_factor_enabled_at` is set:
 
 ```php
-$user->generateTwoFactorSecret();        // writes encrypted secret to two_factor_secret column
-$user->generateRecoveryCodes();          // writes encrypted JSON array of codes
-$user->two_factor_enabled_at = now();
-$user->save();
+$user->forceFill( ['two_factor_enabled_at' => now()] )->save();
+
+$user->hasTwoFactorEnabled();   // true
 ```
 
-Recovery codes display once — the user must store them somewhere safe. Re-generating invalidates all prior codes.
-
-## Sending a challenge
+## Sending a code
 
 ```php
 use ArtisanPackUI\SecurityAuth\Facades\TwoFactor;
 
-TwoFactor::sendChallenge( $user );
-// For email provider: emails a code (lifetime configurable)
-// For TOTP: no-op — user reads their authenticator app
+TwoFactor::generateChallenge( $user );
 ```
+
+The code is stored in the current session and works for 10 minutes. A person can ask for three codes in 15 minutes; after that the method throws an exception, so catch it.
 
 ## Verifying
 
 ```php
 if ( TwoFactor::verify( $user, $request->input('code') ) ) {
-    // valid — complete login or step-up
-    session()->put('two_factor_verified_at', now());
+    session()->regenerate();
+    session()->put( 'two_factor_verified', true );
 }
 ```
 
-`verify()` accepts both:
-- The current time-window code (email or TOTP)
-- One of the user's recovery codes (consumed on use — single-use)
+`two_factor_verified` is the key that the `two-factor` middleware looks for (`TwoFactorMiddleware::SESSION_KEY`). After five wrong codes, `verify()` refuses every code for 15 minutes.
 
 ## Using a specific provider for one call
 
 ```php
-TwoFactor::provider('google2fa')->verify( $user, $code );
+TwoFactor::provider( 'sms' )->verify( $user, $code );
 ```
 
-## TOTP setup (Google Authenticator etc.)
-
-```php
-$secret = $user->two_factor_secret;
-$qrCode = TwoFactor::provider('google2fa')->generateQrCode( $user );
-// Display $qrCode to the user — they scan with their authenticator app
-```
+The name has to exist under `two_factor.providers` in the config.
 
 ## Disabling 2FA
 
 ```php
-$user->two_factor_secret = null;
-$user->two_factor_recovery_codes = null;
-$user->two_factor_enabled_at = null;
-$user->save();
+$user->forceFill( [
+    'two_factor_secret'         => null,
+    'two_factor_recovery_codes' => null,
+    'two_factor_enabled_at'     => null,
+] )->save();
 ```
 
-The trait doesn't provide a `disableTwoFactor()` helper because most apps need to gate this behind extra verification (re-confirm password, send confirmation email, etc.) — do that yourself.
+Ask for the password first, for example with [step-up authentication](step-up.md).
