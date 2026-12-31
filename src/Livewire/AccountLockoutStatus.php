@@ -90,7 +90,6 @@ class AccountLockoutStatus extends Component
     {
         return match ( $type ) {
             AccountLockout::TYPE_TEMPORARY   => 'Temporary Lockout',
-            AccountLockout::TYPE_PROGRESSIVE => 'Progressive Lockout',
             AccountLockout::TYPE_PERMANENT   => 'Permanent Lockout',
             AccountLockout::TYPE_SOFT        => 'Soft Lockout (CAPTCHA Required)',
             default                          => 'Unknown',

@@ -209,3 +209,9 @@ it( 'shows when a lock ends and which one is active', function (): void {
         ->assertSee( '30 minutes left' )
         ->assertSeeInOrder( ['Recent lockout history', '30 minutes', 'Active', '240 minutes', 'Ended'] );
 } );
+
+it( 'shows every kind of lock', function ( string $type ): void {
+    $this->lockout->lockUser( $this->user, 'Test', $type, 5 );
+
+    Livewire::actingAs( $this->user )->test( AccountLockoutStatus::class )->assertOk();
+} )->with( ['temporary', 'soft', 'permanent'] );
