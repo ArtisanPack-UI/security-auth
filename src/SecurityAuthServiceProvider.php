@@ -69,6 +69,13 @@ class SecurityAuthServiceProvider extends ServiceProvider
             'security-auth-config',
         );
 
+        $this->publishes(
+            [
+                __DIR__ . '/../resources/views' => resource_path( 'views/vendor/security-auth' ),
+            ],
+            'security-auth-views',
+        );
+
         $this->loadMigrationsFrom( __DIR__ . '/../database/migrations' );
         $this->loadMigrationsFrom( __DIR__ . '/../database/migrations/password' );
         $this->loadMigrationsFrom( __DIR__ . '/../database/migrations/authentication' );

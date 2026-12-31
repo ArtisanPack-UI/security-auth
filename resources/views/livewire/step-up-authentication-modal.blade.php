@@ -4,8 +4,8 @@
     Plain HTML + Tailwind by design — this package does not depend on
     artisanpack-ui/livewire-ui-components.
 
-    Renders only when $show is true. The host app dispatches `open-step-up`
-    (with optional redirect URL) to open it, or calls `openModal()` directly.
+    Renders only when $show is true. The host app dispatches `step-up-required`
+    or `open-step-up` (with an optional `redirectUrl`) to open it, or calls `openModal()` directly.
 --}}
 <div>
     @if ( $show )
