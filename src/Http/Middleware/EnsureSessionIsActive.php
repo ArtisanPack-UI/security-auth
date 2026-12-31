@@ -17,6 +17,7 @@ namespace ArtisanPackUI\SecurityAuth\Http\Middleware;
 
 use ArtisanPackUI\SecurityAuth\Authentication\Session\AdvancedSessionManager;
 use Closure;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -92,7 +93,9 @@ class EnsureSessionIsActive
         session()->regenerateToken();
 
         if ( $request->expectsJson() ) {
-            return response()->json( ['error' => $message], 401 );
+            // Thrown, because Livewire 4 only stops an update for a redirect and
+            // would ignore a returned response.
+            throw new HttpResponseException( response()->json( ['error' => $message], 401 ) );
         }
 
         $redirect = Route::has( 'login' )

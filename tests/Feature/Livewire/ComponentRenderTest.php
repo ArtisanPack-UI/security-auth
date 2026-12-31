@@ -7,6 +7,7 @@ use ArtisanPackUI\SecurityAuth\Livewire\PasswordStrengthMeter;
 use ArtisanPackUI\SecurityAuth\Livewire\SessionManager;
 use ArtisanPackUI\SecurityAuth\Livewire\StepUpAuthenticationModal;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
 
@@ -59,3 +60,15 @@ it( 'renders the StepUpAuthenticationModal Livewire component', function (): voi
     Livewire::test( StepUpAuthenticationModal::class )
         ->assertStatus( 200 );
 } );
+
+it( 'renders every component by the name that templates use', function ( string $name, string $class ): void {
+    $html = Blade::render( "<livewire:{$name} />" );
+
+    expect( Livewire::new( $name ) )->toBeInstanceOf( $class )
+        ->and( $html )->toContain( 'wire:snapshot' );
+} )->with( [
+    ['password-strength-meter', PasswordStrengthMeter::class],
+    ['account-lockout-status', AccountLockoutStatus::class],
+    ['session-manager', SessionManager::class],
+    ['step-up-authentication-modal', StepUpAuthenticationModal::class],
+] );

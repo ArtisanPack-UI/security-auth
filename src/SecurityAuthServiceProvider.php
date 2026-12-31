@@ -27,6 +27,10 @@ use ArtisanPackUI\SecurityAuth\Http\Middleware\EnforcePasswordPolicy;
 use ArtisanPackUI\SecurityAuth\Http\Middleware\EnsureSessionIsActive;
 use ArtisanPackUI\SecurityAuth\Http\Middleware\StepUpAuthentication;
 use ArtisanPackUI\SecurityAuth\Http\Middleware\TwoFactorMiddleware;
+use ArtisanPackUI\SecurityAuth\Livewire\AccountLockoutStatus;
+use ArtisanPackUI\SecurityAuth\Livewire\PasswordStrengthMeter;
+use ArtisanPackUI\SecurityAuth\Livewire\SessionManager;
+use ArtisanPackUI\SecurityAuth\Livewire\StepUpAuthenticationModal;
 use ArtisanPackUI\SecurityAuth\Services\HaveIBeenPwnedService;
 use ArtisanPackUI\SecurityAuth\Services\PasswordSecurityService;
 use ArtisanPackUI\SecurityAuth\TwoFactor\TwoFactorManager;
@@ -167,9 +171,9 @@ class SecurityAuthServiceProvider extends ServiceProvider
             return;
         }
 
-        Livewire::component( 'password-strength-meter', Livewire\PasswordStrengthMeter::class );
-        Livewire::component( 'account-lockout-status', Livewire\AccountLockoutStatus::class );
-        Livewire::component( 'session-manager', Livewire\SessionManager::class );
-        Livewire::component( 'step-up-authentication-modal', Livewire\StepUpAuthenticationModal::class );
+        Livewire::component( 'password-strength-meter', PasswordStrengthMeter::class );
+        Livewire::component( 'account-lockout-status', AccountLockoutStatus::class );
+        Livewire::component( 'session-manager', SessionManager::class );
+        Livewire::component( 'step-up-authentication-modal', StepUpAuthenticationModal::class );
     }
 }

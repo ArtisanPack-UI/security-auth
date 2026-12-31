@@ -9,6 +9,7 @@ use ArtisanPackUI\SecurityAuth\Models\UserSession;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Livewire\Livewire;
@@ -180,3 +181,35 @@ it( 'signs a browser out after its session was ended elsewhere, set up as docume
     $this->get( 'page' )->assertRedirect( 'login' );
     $this->assertGuest();
 } );
+
+it( 'also ends pages that are already open', function ( string $accept, int $status ): void {
+    Route::middleware( ['web', 'session.active'] )
+        ->get( 'open-page', fn () => Blade::render( '<livewire:password-strength-meter />' ) );
+
+    $current = recordSession( $this->user );
+    $html    = $this->actingAs( $this->user )->get( 'open-page' )->assertOk()->getContent();
+
+    preg_match( '/wire:snapshot="([^"]+)"/', $html, $found );
+    $update = fn () => $this->postJson( Livewire::getUpdateUri(), [
+        'components' => [
+            [
+                'snapshot' => htmlspecialchars_decode( $found[1], ENT_QUOTES ),
+                'updates'  => [],
+                'calls'    => [],
+            ],
+        ],
+    ], ['X-Livewire' => 'true', 'Accept' => $accept] );
+
+    $update()->assertOk();
+
+    UserSession::whereKey( $current->id )->delete();
+
+    // Livewire 4 remembers for one request which middleware ran.
+    Livewire::flushState();
+
+    $update()->assertStatus( $status );
+    $this->assertGuest();
+} )->with( [
+    'a browser'           => ['*/*', 302],
+    'a request for JSON'  => ['application/json', 401],
+] );
