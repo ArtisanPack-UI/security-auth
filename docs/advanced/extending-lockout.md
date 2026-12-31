@@ -10,7 +10,7 @@ title: Extending the Lockout Manager
 
 ### Add notification on lockout
 
-Override `lockUser()` to notify the user automatically:
+Locks from failed attempts fire the `AccountLocked` event; listen for that. To also notify people about manual locks, override `lockUser()`:
 
 ```php
 namespace App\Auth;
@@ -46,7 +46,7 @@ $this->app->bind( \ArtisanPackUI\SecurityAuth\Authentication\Contracts\AccountLo
 
 ### Tier-based lockout durations
 
-Vary lockout duration by user tier (premium users get shorter lockouts, etc.):
+Vary the duration of manual locks by user tier. For locks from failed attempts, override the protected `calculateDuration( ?Authenticatable $user ): int` instead:
 
 ```php
 class TieredLockoutManager extends BaseManager
@@ -71,7 +71,7 @@ class TieredLockoutManager extends BaseManager
 
 ### Skip lockout for trusted IPs
 
-Override `recordFailedAttempt()` to bypass for office IPs:
+For a fixed list, use the `whitelist` setting. For anything else, override `recordFailedAttempt()`:
 
 ```php
 class TrustedIpLockoutManager extends BaseManager
@@ -82,7 +82,7 @@ class TrustedIpLockoutManager extends BaseManager
         ?string $ipAddress = null,
     ): array {
         if ( in_array( $ipAddress, config('security.trusted_ips', []), true ) ) {
-            return ['locked' => false, 'attempts' => 0, 'remaining' => PHP_INT_MAX];
+            return ['locked' => false, 'lockout' => null, 'attempts_remaining' => PHP_INT_MAX];
         }
 
         return parent::recordFailedAttempt( $trigger, $user, $ipAddress );
@@ -92,6 +92,6 @@ class TrustedIpLockoutManager extends BaseManager
 
 ## Conventions
 
-- **Preserve event firing.** The base `lockUser()` dispatches `AccountLocked`. Calling `parent::lockUser()` (rather than reimplementing) keeps the event flowing to any listeners.
+- **Preserve event firing.** `recordFailedAttempt()` dispatches `AccountLocked`. Call the parent rather than reimplementing it. `lockUser()` and `lockIp()` don't dispatch the event.
 - **Return types must match.** The contract returns `AccountLockout` from lock methods; your overrides must too.
 - **Keep manager state minimal.** The base class is mostly stateless — derived state lives in the DB rows. Your overrides should match that pattern.

@@ -29,21 +29,24 @@ class User extends Authenticatable
 ## 3. Enable 2FA for a user
 
 ```php
-$user->generateTwoFactorSecret();   // store secret + recovery codes on the user row
-$user->generateRecoveryCodes();
+$user->forceFill( ['two_factor_enabled_at' => now()] )->save();
 ```
 
-Show the user their secret as a QR code or recovery codes (one-time display only — re-generation invalidates prior codes).
+Codes are sent by email. Authenticator apps and recovery codes are not supported yet.
 
 ## 4. Verify 2FA at login
 
 ```php
 use ArtisanPackUI\SecurityAuth\Facades\TwoFactor;
 
+TwoFactor::generateChallenge( $user );   // emails a code
+
 if ( TwoFactor::verify( $user, $request->input('code') ) ) {
-    // success — complete login
+    session()->put( 'two_factor_verified', true );   // what the `two-factor` middleware looks for
 }
 ```
+
+You need a page with the route name `two-factor.challenge`. The middleware sends people there.
 
 ## 5. Apply the password policy
 
@@ -55,7 +58,7 @@ $request->validate([
 ]);
 ```
 
-`PasswordPolicy` enforces complexity + breach check + history all in one rule.
+`PasswordPolicy` checks length, kinds of characters and known breaches. Password history needs `PasswordHistoryRule` or the `password.policy` middleware.
 
 ## 6. Gate routes with middleware
 
@@ -65,7 +68,7 @@ Route::middleware(['auth', 'two-factor', 'check.lockout'])->group(function (): v
 });
 
 Route::middleware(['auth', 'password.policy'])->group(function (): void {
-    // refuse access until the user's password meets current policy
+    // refuse a submitted `password` that doesn't meet the policy
 });
 
 Route::middleware('step-up')->group(function (): void {
@@ -73,14 +76,18 @@ Route::middleware('step-up')->group(function (): void {
 });
 ```
 
+`step-up` sends people to your route named `password.confirm`, where the step-up dialog should be. See [Step-up authentication](usage/step-up.md).
+
 ## 7. Mount Livewire components for the user-facing surface
 
 ```blade
-<livewire:password-strength-meter wire:model.live="password" />
+<livewire:password-strength-meter :password="$password" />
 <livewire:account-lockout-status />
 <livewire:session-manager />
 <livewire:step-up-authentication-modal />
 ```
+
+The session list stays empty until your app records sign-ins. See [Session management](usage/session-management.md).
 
 ## Next steps
 

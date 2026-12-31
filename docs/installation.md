@@ -31,7 +31,7 @@ Three migration groups:
 php artisan vendor:publish --tag=security-auth-config
 ```
 
-Lives at `config/artisanpack/security-auth.php`. Override 2FA provider, password policy thresholds, lockout durations, session bindings here.
+Lives at `config/artisanpack/security-auth.php`. Set the 2FA provider, password rules, lockout, session and step-up settings here.
 
 ## Add the trait
 

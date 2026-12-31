@@ -4,7 +4,7 @@ title: Middleware
 
 # Middleware
 
-Four middleware aliases register with Laravel's router. Apply per-route or in middleware groups.
+Five middleware aliases register with Laravel's router. Apply per-route or in middleware groups.
 
 ## `two-factor`
 
@@ -16,23 +16,22 @@ Route::middleware(['auth', 'two-factor'])->group(function (): void {
 });
 ```
 
-If the user hasn't enabled 2FA at all, the middleware allows the request through (configurable — set `two_factor.require_enabled => true` to force enrollment first).
+If the user hasn't enabled 2FA at all, the middleware allows the request through. It looks for `two_factor_verified` in the session; see [Two-factor authentication](two-factor.md).
 
 ## `password.policy`
 
-Refuses access when the user's password is expired or doesn't meet current policy. Redirects to a password change flow.
+Checks the `password` field of POST, PUT and PATCH requests against the complexity settings, the password history and known breaches. Put it on the routes where people choose a password:
 
 ```php
-Route::middleware(['auth', 'password.policy'])->group(function (): void {
-    // Routes that require an up-to-date password
-});
+Route::post( '/register', RegisterController::class )->middleware( 'password.policy' );
+Route::put( '/password', PasswordController::class )->middleware( ['auth', 'password.policy'] );
 ```
 
-Useful for enforcing rotation: set `password_security.expire_after_days => 90` and apply this middleware to your sensitive routes.
+It lets every other request through. It doesn't look at expired passwords or at `force_password_change`. Don't put it on the sign-in route, or people with an older password can't sign in.
 
 ## `check.lockout`
 
-Aborts requests from locked users (403) or locked IPs (429).
+Sends locked people and addresses to the sign-in page, or answers 423. See [Account lockout](account-lockout.md).
 
 ```php
 Route::middleware('check.lockout')->group(function (): void {
@@ -44,7 +43,7 @@ Often applied globally to the `web` group so even unauthenticated routes (e.g. l
 
 ## `step-up`
 
-Requires a fresh credential challenge within `freshness_minutes`. See [Step-up authentication](step-up.md).
+Requires a confirmation within `step_up_authentication.timeout_minutes`. See [Step-up authentication](step-up.md).
 
 ```php
 Route::middleware('step-up')->group(function (): void {
@@ -52,19 +51,31 @@ Route::middleware('step-up')->group(function (): void {
 });
 ```
 
+## `session.active`
+
+Signs a browser out when its recorded session was ended or ran out. Opt-in, since 1.0.2. It needs sessions that your app records; see [Session management](session-management.md).
+
+```php
+Route::middleware( ['auth', 'session.active'] )->group( function (): void {
+    // ...
+} );
+```
+
+It also runs on Livewire requests of pages that use it.
+
 ## Ordering
 
 Combine in this order when stacking:
 
 ```php
-Route::middleware(['auth', 'check.lockout', 'password.policy', 'two-factor', 'step-up'])
+Route::middleware(['auth', 'session.active', 'check.lockout', 'two-factor', 'step-up'])
     ->group(function (): void {
         // ...
     });
 ```
 
 - `auth` first — establishes the user.
-- `check.lockout` second — refuse locked before doing more work.
-- `password.policy` third — refuse stale passwords before honoring 2FA / step-up.
+- `session.active` second — sign out ended sessions.
+- `check.lockout` third — refuse locked before doing more work.
 - `two-factor` fourth — verified 2FA for the session.
 - `step-up` last — most expensive (interactive challenge) — only when everything else passed.

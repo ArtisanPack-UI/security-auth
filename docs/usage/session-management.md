@@ -4,93 +4,97 @@ title: Session Management
 
 # Session Management
 
-`AdvancedSessionManager` (bound to `SessionSecurityInterface`) layers session security features on top of Laravel's standard session handling.
+`AdvancedSessionManager` (bound to `SessionSecurityInterface`) keeps a record of where people are signed in. The records are rows in `user_sessions`, next to Laravel's own session.
 
-## Recording a session at login
+The package doesn't do any of this by itself. Your app does three things: record a session at sign-in, show the list, and add the `session.active` middleware so that ending a session signs that browser out.
+
+## Recording a session at sign-in
 
 ```php
-use ArtisanPackUI\SecurityAuth\Authentication\Contracts\SessionSecurityInterface;
+use ArtisanPackUI\SecurityAuth\Authentication\Session\AdvancedSessionManager;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Support\Facades\Event;
 
-$sessionManager = app( SessionSecurityInterface::class );
+Event::listen( Login::class, function ( Login $event ): void {
+    $sessions = app( AdvancedSessionManager::class );
 
-$session = $sessionManager->createSession(
-    user: $user,
-    request: $request,
-    authMethod: 'password',          // password | 2fa | webauthn | sso etc.
-    metadata: ['location' => $city],
-);
+    $sessions->enforceSessionLimit( $event->user );   // optional
+    $sessions->createSession( $event->user, request(), 'password' );
+} );
 ```
 
-Writes a `UserSession` row tied to the current Laravel session ID. The row carries the IP, UA, auth method, and metadata.
+This stores the address, the user agent and the sign-in method, and puts the ID of the row in the session as `advanced_session_id`. The place is not looked up, so the list shows "Unknown location" unless you fill the `location` column.
 
-## Validating bindings on each request
+## Signing out ended sessions
 
-When `bind_to_ip` or `bind_to_user_agent` is on, run validation on every request (e.g. via your own middleware):
+> **Note:** Ending a session deletes its row. It does **not** sign that browser out unless your routes use `session.active`. Earlier versions of this page said otherwise.
 
 ```php
-$result = $sessionManager->validateSessionBindings( $session, $request );
+Route::middleware( ['auth', 'session.active'] )->group( function (): void {
+    // ...
+} );
+```
+
+On each request the middleware signs the browser out if its recorded session
+
+- was ended,
+- is older than `timeouts.absolute_minutes` (8 hours by default), or
+- was idle for longer than `timeouts.idle_minutes` (30 minutes by default).
+
+It also keeps the time of last activity up to date. Look at both timeouts before you add it.
+
+Browsers without a recorded session are let through, so nobody is signed out when you add it. People who signed in before you started recording are not in the list, and can't be signed out from it, until they sign in again.
+
+A "remember me" cookie can sign a browser in again after its Laravel session ran out. To rule that out when someone ends their sessions, renew the token too:
+
+```php
+$user->setRememberToken( Str::random( 60 ) );
+$user->save();
+```
+
+## Ending sessions
+
+```php
+$sessions->terminateSession( $sessionId );                        // one
+$sessions->terminateOtherSessions( $user, $currentSessionId );    // all except one
+$sessions->terminateAllSessions( $user );                         // all of a person
+```
+
+`terminateSession()` doesn't check whose session it is. Check that yourself when the ID comes from a request. The `SessionManager` component does.
+
+## Listing sessions
+
+```php
+$sessions->getUserSessions( $user );        // Collection<UserSession>
+$sessions->getCurrentSession( $request );   // ?UserSession
+```
+
+The [`SessionManager` component](livewire-components.md) shows this list with buttons to end sessions.
+
+## Bindings
+
+```php
+$result = $sessions->validateSessionBindings( $session, $request );
 
 if ( ! $result['valid'] ) {
-    // IP or UA changed — terminate the session
-    auth()->logout();
-    return redirect()->route('login')->with('error', 'Session invalidated for security.');
+    // $result['violations']: 'ip_address', 'user_agent_mismatch'
 }
 ```
 
-## Touching the session
-
-Updates `last_activity_at` so the dashboard shows accurate "last active" data:
-
-```php
-$sessionManager->touchSession( $session );
-```
-
-Wire this into a middleware so it fires on every request, or call manually from significant events.
-
-## Terminating
-
-```php
-$sessionManager->terminateSession( $sessionId );           // one
-$sessionManager->terminateOtherSessions( $user, $currentSessionId );  // all except current
-$sessionManager->terminateAllSessions( $user );            // sign out everywhere
-```
-
-`terminateSession` removes both the `UserSession` row and invalidates the Laravel session cookie / token via the session store.
-
-## Listing the user's sessions
-
-```php
-$sessions = $sessionManager->getUserSessions( $user );   // Collection<UserSession>
-```
-
-The `SessionManager` Livewire component renders this list with terminate controls.
+Nothing calls this for you, `session.active` included. People on mobile networks change address often, so think about what you do with a violation.
 
 ## Rotation
 
-`rotateSession` generates a new session ID for the current session while preserving the user's auth state. Use after privilege changes (role grant, password change, etc.):
-
 ```php
-$rotatedSession = $sessionManager->rotateSession( $session );
+$session = $sessions->rotateSession( $session );
 ```
 
-`session.rotate_on_privilege_change` config flag (default true) makes the session rotation happen automatically when the package detects privilege changes via events.
+Gives the record a new ID. It doesn't change Laravel's session ID; call `session()->regenerate()` for that. `shouldRotateSession()` tells you whether `rotation.interval_minutes` has passed.
 
-## Concurrent session limits
+## Session limit
 
-```php
-'sessions' => [
-    'max_concurrent' => 5,  // 0 = unlimited
-],
-```
+`enforceSessionLimit( $user )` ends the oldest sessions until there is room for one more within `concurrent_sessions.max_sessions`. Call it before `createSession()`.
 
-When set, creating a new session past the limit terminates the oldest one first. Useful for shared accounts or to enforce "one device per user" policies.
+## Cleaning up
 
-## Idle timeout
-
-```php
-'sessions' => [
-    'idle_timeout_minutes' => 60,
-],
-```
-
-Sessions inactive longer than `idle_timeout_minutes` are terminated automatically the next time they're touched. The user is logged out cleanly.
+`pruneExpiredSessions()` deletes rows past their `expires_at`. Call it from your scheduler.

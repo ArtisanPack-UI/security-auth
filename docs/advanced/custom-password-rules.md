@@ -38,20 +38,28 @@ Drop it alongside the package's rules:
 
 ## Adding to the composite
 
-To make a custom rule run as part of `PasswordPolicy` automatically, override the binding:
+The package's rules use Laravel's older `passes()` / `message()` contract. To add a check to `PasswordPolicy`, subclass it:
 
 ```php
 namespace App\Rules;
 
 use ArtisanPackUI\SecurityAuth\Rules\PasswordPolicy as BasePolicy;
-use Closure;
 
 class CompanyPasswordPolicy extends BasePolicy
 {
-    public function validate( string $attribute, mixed $value, Closure $fail ): void
+    public function passes( $attribute, mixed $value ): bool
     {
-        parent::validate( $attribute, $value, $fail );
-        ( new NoCompanyName )->validate( $attribute, $value, $fail );
+        if ( ! parent::passes( $attribute, $value ) ) {
+            return false;
+        }
+
+        if ( false !== stripos( (string) $value, config('app.name') ) ) {
+            $this->errors[] = 'The password may not contain the company name.';
+
+            return false;
+        }
+
+        return true;
     }
 }
 ```
@@ -68,17 +76,18 @@ $request->validate(['password' => ['required', new CompanyPasswordPolicy]]);
 namespace App\Rules;
 
 use ArtisanPackUI\SecurityAuth\Rules\PasswordComplexity as BaseComplexity;
-use Closure;
 
 class StrictPasswordComplexity extends BaseComplexity
 {
-    public function validate( string $attribute, mixed $value, Closure $fail ): void
+    public function passes( $attribute, $value ): bool
     {
-        parent::validate( $attribute, $value, $fail );
+        parent::passes( $attribute, $value );
 
-        if ( ! preg_match( '/[aeiou]/i', $value ) ) {
-            $fail( 'The password must contain at least one vowel.' );
+        if ( is_string( $value ) && ! preg_match( '/[aeiou]/i', $value ) ) {
+            $this->errors[] = 'The password must contain at least one vowel.';
         }
+
+        return [] === $this->errors;
     }
 }
 ```

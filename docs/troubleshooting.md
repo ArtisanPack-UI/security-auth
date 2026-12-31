@@ -14,11 +14,12 @@ The package's `add_two_factor_to_users_table` migration assumes a `users` table 
 
 ## 2FA codes are always rejected
 
-Three common causes:
+Common causes:
 
-1. **Clock skew (TOTP).** The TOTP code is time-based — your server clock must be within ~30s of the user's authenticator app. Sync NTP.
-2. **Wrong secret column.** If you migrated from another package, ensure `two_factor_secret` is encrypted via Laravel's Encrypter (the trait expects this).
-3. **Email provider cache TTL.** Codes expire after `two_factor.code_lifetime` minutes (default 5). Lengthen if your users routinely take longer.
+1. **The code comes from an authenticator app, or is a recovery code.** Neither is supported. Only codes sent by email work.
+2. **The code is older than 10 minutes**, or a newer one was sent. Only the last code counts.
+3. **Too many wrong codes.** After five wrong codes, every code is refused for 15 minutes.
+4. **The session changed.** The code is stored in the session of the browser that asked for it.
 
 ## `pragmarx/google2fa-laravel` missing
 
@@ -26,29 +27,27 @@ If you see `Class 'PragmaRX\Google2FA\...' not found`, the dependency didn't ins
 
 ## Account stays locked after duration expires
 
-`AccountLockoutManager::isUserLocked()` checks the lockout's `unlocks_at` against `now()`. If your server clock is wrong, locks don't expire as expected. Verify with `date` on the server.
+`AccountLockoutManager::isUserLocked()` checks the lockout's `expires_at` against `now()`. If your server clock is wrong, locks don't expire as expected. Verify with `date` on the server.
 
-For permanent lockouts (`type=permanent`), the lockout never expires automatically — unlock manually via `security:lockout unlock --user=...` or `$lockoutManager->unlockUser($user)`.
+For permanent lockouts, the lockout never expires automatically — unlock manually via `security:lockout unlock --user=...` or `$lockoutManager->unlockUser($user)`.
 
 ## Sessions are terminated unexpectedly
 
-If you have `bind_to_ip => true`, any IP change (mobile network swap, VPN toggle, ISP rotation) terminates the session. Either:
-- Set `bind_to_ip => false` for a friendlier UX with weaker session-hijack protection
-- Keep it on for high-security apps and live with the friction
-- Implement a "remember device" flow that whitelists specific IPs per user
+The package ends sessions only on routes with the `session.active` middleware. It signs a browser out when its recorded session was ended, is older than `advanced_sessions.timeouts.absolute_minutes` (8 hours), or was idle for longer than `idle_minutes` (30 minutes). Raise these if that is too short for your app.
+
+If you call `validateSessionBindings()` yourself, a new address (mobile network, VPN) counts as a violation. Set `advanced_sessions.binding.ip_address` to `false` to allow it.
 
 ## Password policy rejects passwords that meet documented requirements
 
-`PasswordPolicy` is composite — check the individual rules:
-- `PasswordComplexity` thresholds in config — verify they match what you advertise to users
-- `NotCompromised` — HIBP may flag a password that's "complex enough" but appeared in a breach
-- `PasswordHistoryRule` — recently-used passwords are blocked per `password_security.history_count`
+- `PasswordPolicy` always asks for 8 characters, mixed case, numbers and symbols. It ignores the `complexity` settings.
+- `PasswordComplexity` and the `password.policy` middleware read `passwordSecurity.complexity`, which also limits repeated and sequential characters. Check that they match what you tell people.
+- `NotCompromised` may flag a password that is complex enough but appeared in a breach.
 
-Test each rule individually to identify which is rejecting.
+Test each rule on its own to find the one that rejects.
 
 ## Step-up modal doesn't open
 
-The modal listens on the `open-step-up` event. From Alpine: `@click="$wire.dispatch('open-step-up')"`. From your JS: `Livewire.dispatch('open-step-up', { redirectUrl: '...' })`. Make sure the component is mounted on the page (`<livewire:step-up-authentication-modal />`).
+The modal listens for the `step-up-required` and `open-step-up` events. Version 1.0.1 and older listen only for `step-up-required`. From Alpine: `@click="$wire.dispatch('open-step-up')"`. From your JS: `Livewire.dispatch('open-step-up', { redirectUrl: '...' })`. Make sure the component is mounted on the page (`<livewire:step-up-authentication-modal />`).
 
 ## Tests fail with `no such table: users`
 

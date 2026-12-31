@@ -10,71 +10,95 @@ Publish the shipped config:
 php artisan vendor:publish --tag=security-auth-config
 ```
 
-Lives at `config/artisanpack/security-auth.php`. Key sections:
+It lives at `config/artisanpack/security-auth.php`. Read values with `config('artisanpack.security-auth.…')`.
 
 ## `two_factor`
 
 ```php
 'two_factor' => [
-    'enabled'         => env('SECURITY_AUTH_2FA_ENABLED', true),
-    'default_provider' => env('SECURITY_AUTH_2FA_PROVIDER', 'email'),  // email | google2fa
-    'code_lifetime'    => 5,    // minutes — for email provider
-    'recovery_codes'   => [
-        'count'  => 8,
-        'length' => 10,
+    'default'   => env( 'TWO_FACTOR_PROVIDER', 'email' ),
+    'providers' => [
+        'email' => ['driver' => EmailProvider::class],
     ],
 ],
 ```
 
-Switch `default_provider` to `google2fa` for TOTP (Google Authenticator, Authy, 1Password, etc.). Email provider is simpler to deploy but less secure.
+Email is the only provider that ships. Add your own under `providers`; see [Custom 2FA providers](../advanced/custom-2fa-providers.md). A code works for 10 minutes; that is not a setting.
 
-## `password_security`
+## `routes`
 
-```php
-'password_security' => [
-    'min_length'         => 12,
-    'require_uppercase'  => true,
-    'require_lowercase'  => true,
-    'require_numbers'    => true,
-    'require_symbols'    => true,
-    'history_count'      => 5,         // previous N passwords blocked
-    'breach_check'       => true,      // HIBP lookup on every set
-    'expire_after_days'  => 90,        // 0 to disable
-],
-```
+`routes.verify` is the name of the route where people enter their two-factor code. The default is `two-factor.challenge`. Your app has to define it.
+
+## `passwordSecurity`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | Turns the `password.policy` middleware on |
+| `complexity.*` | 8 to 128 characters, all four kinds | Read by `PasswordComplexity`, the middleware and the strength meter. Not read by `PasswordPolicy` |
+| `history.enabled`, `history.count` | `true`, `5` | How many old passwords are refused |
+| `expiration.enabled` | `false` | Turns `isExpired()` on. Nothing asks for a new password by itself |
+| `breachChecking.enabled`, `blockCompromised` | `true` | Look passwords up at HaveIBeenPwned |
+| `breachChecking.apiTimeout`, `cacheResults`, `cacheTtl` | `5`, `true`, `86400` | Seconds to wait, and how long answers are kept |
+
+These settings are in the file but have no effect yet: `complexity.disallowCommonPasswords`, `expiration.days`, `expiration.warningDays`, `expiration.graceLogins`, `expiration.exemptRoles`, `breachChecking.onRegistration`, `onPasswordChange`, `onLogin`, `strengthMeter.*`, and all of `logging` except `failedValidations`. `history.minDaysBetweenChanges` works only with a `canChangePassword()` method on your user model.
 
 ## `account_lockout`
 
 ```php
 'account_lockout' => [
-    'enabled'             => true,
-    'max_attempts'        => 5,
-    'lockout_minutes'     => 15,
-    'attempts_window'     => 5,        // minutes
-    'lockout_ip'          => true,     // also lock the IP, not just the user
-    'ip_lockout_minutes'  => 60,
+    'enabled'           => env( 'SECURITY_AUTH_LOCKOUT_ENABLED', true ),
+    'soft_lockout'      => true,
+    'permanent_lockout' => false,
+    'whitelist'         => [],
+
+    'triggers' => [
+        'failed_login'        => true,
+        'suspicious_activity' => true,
+        'manual'              => true,
+    ],
+
+    'lockout_duration' => [
+        'initial_minutes' => 5,
+        'progressive'     => true,
+    ],
 ],
 ```
 
-## `sessions`
+Each switch is either `true` / `false`, or an array for more control:
 
 ```php
-'sessions' => [
-    'enabled'                  => true,
-    'bind_to_ip'               => false,   // strict — terminate on IP change
-    'bind_to_user_agent'       => false,   // strict — terminate on UA change
-    'max_concurrent'           => 0,        // 0 = no limit
-    'rotate_on_privilege_change' => true,
-    'idle_timeout_minutes'     => 60,
+'permanent_lockout' => ['enabled' => true, 'after_temporary_count' => 5],
+'whitelist'         => ['ips' => ['198.51.100.7'], 'users' => [1]],   // a plain list works too
+'triggers'          => [
+    'failed_login' => ['enabled' => true, 'threshold' => 5, 'window_minutes' => 15],
 ],
+'progressive'       => ['enabled' => true, 'multiplier' => 2, 'max_duration' => 1440],
 ```
 
-## `step_up`
+An array without `enabled` counts as on. `progressive` in array form goes directly under `account_lockout`, or under `lockout_duration`.
+
+> **Note:** Up to 1.0.1, the plain `true` / `false` form was ignored: permanent lockout was on, and a trigger could not be turned off.
+
+## `advanced_sessions`
+
+| Setting | Default | Used by |
+|---|---|---|
+| `binding.ip_address`, `binding.user_agent` | `true` | `validateSessionBindings()`. Also takes `['enabled' => true, 'strictness' => 'subnet']` |
+| `rotation.enabled`, `rotation.interval_minutes` | `true`, `30` | `shouldRotateSession()` |
+| `timeouts.absolute_minutes` | `480` | `createSession()`, and the `session.active` middleware |
+| `timeouts.idle_minutes` | `30` | `isSessionExpired()`, and the `session.active` middleware |
+| `timeouts.idle_warning_minutes` | `25` | `isApproachingIdleTimeout()` |
+| `concurrent_sessions.*` | `true`, `5`, `oldest` | `enforceSessionLimit()` |
+
+Nothing here happens by itself. Your app calls these methods or adds the middleware; see [Session management](../usage/session-management.md).
+
+## `step_up_authentication`
 
 ```php
-'step_up' => [
-    'enabled'                 => true,
-    'freshness_minutes'       => 15,    // re-challenge after this idle period
-    'available_methods'       => ['password', '2fa'],  // restrict per app needs
+'step_up_authentication' => [
+    'timeout_minutes' => 15,   // how long a confirmation counts
+    'routes'          => [],   // e.g. ['password.confirm' => '/confirm']
 ],
 ```
+
+`routes` maps a route name the middleware uses (`login`, `password.confirm`) to a path of your own.

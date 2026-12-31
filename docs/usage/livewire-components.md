@@ -8,12 +8,12 @@ Four components ship with Blade views in plain HTML + Tailwind. Each is independ
 
 ## `<livewire:password-strength-meter />`
 
-Real-time password strength feedback. Bind to the host form's password input:
+Real-time password strength feedback. Pass the form's password on to it:
 
 ```blade
 <form>
     <input type="password" wire:model.live="password" />
-    <livewire:password-strength-meter wire:model.live="password" />
+    <livewire:password-strength-meter :password="$password" />
     <button type="submit">Save</button>
 </form>
 ```
@@ -21,11 +21,11 @@ Real-time password strength feedback. Bind to the host form's password input:
 Public properties:
 - `password` (string) — the password being evaluated
 - `userInputs` (array) — user identifiers to penalize as predictable (e.g. `[$user->name, $user->email]`)
-- `score` (int 0-100)
-- `label` (string — "Weak", "Fair", "Good", "Strong")
+- `score` (int 0-4)
+- `label` (string — "Very Weak", "Weak", "Fair", "Strong", "Very Strong")
 - `crackTime` (string — human-readable estimate)
 - `feedback` (array of guidance messages)
-- `requirements` (array of policy checks with `met` flag)
+- `requirements` (array of policy checks with `met` and `enabled` flags)
 
 ## `<livewire:account-lockout-status />`
 
@@ -45,21 +45,23 @@ Lists active sessions with terminate controls.
 <livewire:session-manager />
 ```
 
+The list is empty until your app records sign-ins, and ending a session signs that browser out only on routes with `session.active`. See [Session management](session-management.md).
+
 Shows: device, IP, location, last activity, auth method. Each non-current session has a "Sign out" button (with confirmation). A "Sign out of all other sessions" button at the top terminates everything except the current.
 
 ## `<livewire:step-up-authentication-modal />`
 
-Renders only when opened via JavaScript / Alpine:
+Renders only when opened with an event:
 
 ```blade
 <livewire:step-up-authentication-modal />
 
-<button @click="$wire.dispatch('open-step-up', { redirectUrl: '/account/delete' })">
+<button type="button" x-data x-on:click="$dispatch( 'open-step-up', { redirectUrl: '/account/delete' } )">
     Delete account
 </button>
 ```
 
-Listens on the `open-step-up` event. On successful verification, dispatches `step-up-verified` and navigates to the supplied `redirectUrl`.
+Listens for `open-step-up` and `step-up-required`. After a confirmation it goes to `redirectUrl`, or dispatches `step-up-complete` if there is none. See [Step-up authentication](step-up.md).
 
 ## Customizing views
 
@@ -74,5 +76,4 @@ The shipped Blade views are plain HTML + Tailwind. To customize:
 Common customizations:
 - Wrap in your own design-system components (`<x-card>`, `<x-button>`, etc.)
 - Swap the strength bar for a more elaborate visualization
-- Replace the inline event-detail panel with a modal
 - Customize copy / translations
