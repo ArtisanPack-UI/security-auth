@@ -24,12 +24,14 @@ use ArtisanPackUI\SecurityAuth\Contracts\BreachCheckerInterface;
 use ArtisanPackUI\SecurityAuth\Contracts\PasswordSecurityServiceInterface;
 use ArtisanPackUI\SecurityAuth\Http\Middleware\CheckAccountLockout;
 use ArtisanPackUI\SecurityAuth\Http\Middleware\EnforcePasswordPolicy;
+use ArtisanPackUI\SecurityAuth\Http\Middleware\EnsureSessionIsActive;
 use ArtisanPackUI\SecurityAuth\Http\Middleware\StepUpAuthentication;
 use ArtisanPackUI\SecurityAuth\Http\Middleware\TwoFactorMiddleware;
 use ArtisanPackUI\SecurityAuth\Services\HaveIBeenPwnedService;
 use ArtisanPackUI\SecurityAuth\Services\PasswordSecurityService;
 use ArtisanPackUI\SecurityAuth\TwoFactor\TwoFactorManager;
 use Illuminate\Support\ServiceProvider;
+use Livewire\Livewire;
 
 /**
  * Security Auth service provider.
@@ -130,6 +132,13 @@ class SecurityAuthServiceProvider extends ServiceProvider
         $router->aliasMiddleware( 'password.policy', EnforcePasswordPolicy::class );
         $router->aliasMiddleware( 'check.lockout', CheckAccountLockout::class );
         $router->aliasMiddleware( 'step-up', StepUpAuthentication::class );
+        $router->aliasMiddleware( 'session.active', EnsureSessionIsActive::class );
+
+        // Livewire runs only the middleware it knows on its own requests. Without
+        // this, a page that is already open would keep working after its session ended.
+        if ( class_exists( Livewire::class ) ) {
+            Livewire::addPersistentMiddleware( [EnsureSessionIsActive::class] );
+        }
     }
 
     protected function registerCommands(): void
@@ -147,13 +156,13 @@ class SecurityAuthServiceProvider extends ServiceProvider
 
     protected function registerLivewireComponents(): void
     {
-        if ( ! class_exists( \Livewire\Livewire::class ) || ! $this->app->bound( 'livewire' ) ) {
+        if ( ! class_exists( Livewire::class ) || ! $this->app->bound( 'livewire' ) ) {
             return;
         }
 
-        \Livewire\Livewire::component( 'password-strength-meter', Livewire\PasswordStrengthMeter::class );
-        \Livewire\Livewire::component( 'account-lockout-status', Livewire\AccountLockoutStatus::class );
-        \Livewire\Livewire::component( 'session-manager', Livewire\SessionManager::class );
-        \Livewire\Livewire::component( 'step-up-authentication-modal', Livewire\StepUpAuthenticationModal::class );
+        Livewire::component( 'password-strength-meter', Livewire\PasswordStrengthMeter::class );
+        Livewire::component( 'account-lockout-status', Livewire\AccountLockoutStatus::class );
+        Livewire::component( 'session-manager', Livewire\SessionManager::class );
+        Livewire::component( 'step-up-authentication-modal', Livewire\StepUpAuthenticationModal::class );
     }
 }

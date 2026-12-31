@@ -17,6 +17,7 @@ namespace ArtisanPackUI\SecurityAuth\Authentication\Session;
 
 use ArtisanPackUI\SecurityAuth\Authentication\Contracts\SessionSecurityInterface;
 use ArtisanPackUI\SecurityAuth\Models\UserSession;
+use ArtisanPackUI\SecurityAuth\Support\FeatureFlag;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -74,16 +75,16 @@ class AdvancedSessionManager implements SessionSecurityInterface
         $config     = config( 'artisanpack.security-auth.advanced_sessions.binding', [] );
 
         // IP address binding
-        if ( $config['ip_address']['enabled'] ?? true ) {
-            $strictness = $config['ip_address']['strictness'] ?? 'subnet';
+        if ( FeatureFlag::isOn( $config['ip_address'] ?? null, true ) ) {
+            $strictness = FeatureFlag::options( $config['ip_address'] ?? null )['strictness'] ?? 'subnet';
             if ( ! $this->validateIpBinding( $session->ip_address, $request->ip(), $strictness ) ) {
                 $violations[] = 'ip_address';
             }
         }
 
         // User agent binding
-        if ( $config['user_agent']['enabled'] ?? true ) {
-            $strictness = $config['user_agent']['strictness'] ?? 'exact';
+        if ( FeatureFlag::isOn( $config['user_agent'] ?? null, true ) ) {
+            $strictness = FeatureFlag::options( $config['user_agent'] ?? null )['strictness'] ?? 'exact';
             if ( ! $this->validateUserAgentBinding( $session->user_agent, $request->userAgent(), $strictness ) ) {
                 $violations[] = 'user_agent_mismatch';
             }

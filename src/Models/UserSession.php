@@ -210,27 +210,28 @@ class UserSession extends Model
         $os      = null;
 
         // Detect browser
-        if ( str_contains( $ua, 'Chrome' ) ) {
+        // Edge also says it is Chrome, and Chrome also says it is Safari.
+        if ( str_contains( $ua, 'Edg' ) ) {
+            $browser = 'Edge';
+        } elseif ( str_contains( $ua, 'Chrome' ) || str_contains( $ua, 'CriOS' ) ) {
             $browser = 'Chrome';
-        } elseif ( str_contains( $ua, 'Firefox' ) ) {
+        } elseif ( str_contains( $ua, 'Firefox' ) || str_contains( $ua, 'FxiOS' ) ) {
             $browser = 'Firefox';
         } elseif ( str_contains( $ua, 'Safari' ) ) {
             $browser = 'Safari';
-        } elseif ( str_contains( $ua, 'Edge' ) ) {
-            $browser = 'Edge';
         }
 
-        // Detect OS
-        if ( str_contains( $ua, 'Windows' ) ) {
+        // Detect OS. iPhones also say "Mac OS", and Android also says "Linux".
+        if ( str_contains( $ua, 'iPhone' ) || str_contains( $ua, 'iPad' ) ) {
+            $os = 'iOS';
+        } elseif ( str_contains( $ua, 'Android' ) ) {
+            $os = 'Android';
+        } elseif ( str_contains( $ua, 'Windows' ) ) {
             $os = 'Windows';
         } elseif ( str_contains( $ua, 'Mac OS' ) ) {
             $os = 'macOS';
         } elseif ( str_contains( $ua, 'Linux' ) ) {
             $os = 'Linux';
-        } elseif ( str_contains( $ua, 'Android' ) ) {
-            $os = 'Android';
-        } elseif ( str_contains( $ua, 'iOS' ) || str_contains( $ua, 'iPhone' ) || str_contains( $ua, 'iPad' ) ) {
-            $os = 'iOS';
         }
 
         return ['browser' => $browser, 'os' => $os];

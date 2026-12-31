@@ -14,7 +14,7 @@ use Tests\Stubs\User;
  */
 trait CreatesUsers
 {
-    protected function setUpUsers(): void
+    public function setUpUsers(): void
     {
         Schema::create( 'users', function ( Blueprint $table ): void {
             $table->id();
@@ -30,7 +30,7 @@ trait CreatesUsers
         config( ['auth.providers.users.model' => User::class] );
     }
 
-    protected function createUser( string $name = 'ann' ): User
+    public function createUser( string $name = 'ann' ): User
     {
         return User::create( [
             'name'     => $name,
