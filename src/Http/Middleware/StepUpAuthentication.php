@@ -17,8 +17,10 @@ namespace ArtisanPackUI\SecurityAuth\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
+use Throwable;
 
 class StepUpAuthentication
 {
@@ -33,6 +35,37 @@ class StepUpAuthentication
     public function __construct()
     {
         $this->stepUpTimeout = config( 'artisanpack.security-auth.step_up_authentication.timeout_minutes', 15 );
+    }
+
+    /**
+     * Whether the person confirmed their identity recently enough.
+     *
+     * @since 1.0.2
+     *
+     * @param  int|null  $minutes  How old the confirmation may be. Null uses the config.
+     */
+    public static function isFresh( ?int $minutes = null ): bool
+    {
+        $confirmedAt = session( 'step_up_authenticated_at' );
+
+        if ( ! $confirmedAt ) {
+            return false;
+        }
+
+        // Compared as moments in time. A difference in minutes is negative for
+        // the past since Carbon 3, so it was never larger than the timeout. The
+        // JSON session serializer turns the date into a string.
+        try {
+            $confirmedAt = Carbon::parse( $confirmedAt );
+        } catch ( Throwable ) {
+            return false;
+        }
+
+        $minutes ??= (int) config( 'artisanpack.security-auth.step_up_authentication.timeout_minutes', 15 );
+
+        // A minute of leeway, because servers' clocks differ.
+        return $confirmedAt->lessThanOrEqualTo( now()->addMinute() )
+            && $confirmedAt->copy()->addMinutes( $minutes )->greaterThanOrEqualTo( now() );
     }
 
     /**
@@ -52,9 +85,7 @@ class StepUpAuthentication
         }
 
         // Check if step-up authentication is recent enough
-        $lastStepUp = session( 'step_up_authenticated_at' );
-
-        if ( ! $lastStepUp || now()->diffInMinutes( $lastStepUp ) > $this->stepUpTimeout ) {
+        if ( ! self::isFresh( $this->stepUpTimeout ) ) {
             // Require step-up authentication
             session( ['step_up_intended_url' => $request->fullUrl()] );
 
