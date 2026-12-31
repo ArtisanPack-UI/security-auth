@@ -258,6 +258,9 @@ class StepUpAuthenticationModal extends Component
         // The property can be set from the browser, so it is checked again.
         $this->redirectUrl = $this->safeRedirect( $this->redirectUrl );
 
+        // Used once. Otherwise a later confirmation would lead to the old page.
+        session()->forget( 'step_up_intended_url' );
+
         $this->show = false;
 
         if ( $this->redirectUrl ) {

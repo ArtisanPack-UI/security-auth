@@ -6,7 +6,10 @@ use ArtisanPackUI\SecurityAuth\Authentication\Session\AdvancedSessionManager;
 use ArtisanPackUI\SecurityAuth\Http\Middleware\EnsureSessionIsActive;
 use ArtisanPackUI\SecurityAuth\Livewire\SessionManager;
 use ArtisanPackUI\SecurityAuth\Models\UserSession;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Livewire\Livewire;
 use Livewire\Mechanisms\PersistentMiddleware\PersistentMiddleware;
@@ -156,4 +159,24 @@ it( 'keeps the time of last activity up to date', function (): void {
 
 it( 'also runs on Livewire requests of pages that use it', function (): void {
     expect( app( PersistentMiddleware::class )->getPersistentMiddleware() )->toContain( EnsureSessionIsActive::class );
+} );
+
+it( 'signs a browser out after its session was ended elsewhere, set up as documented', function (): void {
+    Event::listen( Login::class, function ( Login $event ): void {
+        $this->manager->enforceSessionLimit( $event->user );
+        $this->manager->createSession( $event->user, request(), 'password' );
+    } );
+    Route::middleware( 'web' )->get( 'sign-in', function (): string {
+        Auth::attempt( ['email' => 'ann@example.com', 'password' => 'right-password'] );
+
+        return 'signed in';
+    } );
+
+    $this->get( 'sign-in' )->assertOk();
+    $this->get( 'page' )->assertOk();
+
+    $this->manager->terminateAllSessions( $this->user );
+
+    $this->get( 'page' )->assertRedirect( 'login' );
+    $this->assertGuest();
 } );

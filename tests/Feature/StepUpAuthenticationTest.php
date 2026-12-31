@@ -67,6 +67,15 @@ it( 'stops after five wrong passwords, and starts again later', function (): voi
     expect( StepUpAuthentication::isFresh() )->toBeTrue();
 } );
 
+it( 'goes back to the page that asked, once', function (): void {
+    session( ['step_up_intended_url' => 'https://app.test/danger'] );
+
+    Livewire::actingAs( $this->user )->test( StepUpAuthenticationModal::class )->call( 'openModal' )
+        ->set( 'password', 'right-password' )->call( 'verifyPassword' )->assertRedirect( 'https://app.test/danger' );
+
+    expect( session()->has( 'step_up_intended_url' ) )->toBeFalse();
+} );
+
 it( 'forgets wrong tries after a right password', function (): void {
     foreach ( range( 1, 3 ) as $round ) {
         Livewire::actingAs( $this->user )->test( StepUpAuthenticationModal::class )->call( 'openModal' )
