@@ -9,5 +9,7 @@ it( 'instantiates the SecurityAuth class', function (): void {
 } );
 
 it( 'reports its current version', function (): void {
-    expect( ( new SecurityAuth() )->version() )->toBeString();
+    $composer = json_decode( file_get_contents( __DIR__ . '/../../composer.json' ), true );
+
+    expect( ( new SecurityAuth() )->version() )->toBe( $composer['version'] );
 } );
