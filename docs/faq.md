@@ -26,7 +26,7 @@ Yes. The 2FA flow assumes a session for the challenge UX, but once verified the 
 
 ## What happens to active sessions when an account is locked?
 
-They stay signed in, except on routes with the `check.lockout` middleware. For a temporary or permanent lock, it signs the person out on their next request. For a soft lock, it only refuses the request, and the person stays signed in.
+They stay signed in, except on routes with the `check.lockout` middleware. For a temporary or permanent lock, it signs the person out on their next request. For a soft lock, it only refuses the request, and the person stays signed in. A locked address is refused too, but that doesn't sign anyone out. If the address and the account are both locked, the address is checked first, so the person stays signed in until the address lock ends.
 
 ## Does account lockout protect against credential stuffing across many accounts?
 
