@@ -18,6 +18,7 @@ namespace ArtisanPackUI\SecurityAuth\Authentication\Lockout;
 use ArtisanPackUI\SecurityAuth\Authentication\Contracts\AccountLockoutInterface;
 use ArtisanPackUI\SecurityAuth\Events\AccountLocked;
 use ArtisanPackUI\SecurityAuth\Models\AccountLockout;
+use ArtisanPackUI\SecurityAuth\Support\FeatureFlag;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -36,10 +37,14 @@ class AccountLockoutManager implements AccountLockoutInterface
 
     /**
      * Check if an IP address is locked.
+     *
+     * A lockout of a person also stores the address it came from. That is not
+     * a lockout of the address, so colleagues there are not affected.
      */
     public function isIpLocked( string $ipAddress ): bool
     {
         return AccountLockout::forIp( $ipAddress )
+            ->whereNull( 'user_id' )
             ->active()
             ->exists();
     }
@@ -60,6 +65,7 @@ class AccountLockoutManager implements AccountLockoutInterface
     public function getIpLockout( string $ipAddress ): ?AccountLockout
     {
         return AccountLockout::forIp( $ipAddress )
+            ->whereNull( 'user_id' )
             ->active()
             ->first();
     }
@@ -69,9 +75,10 @@ class AccountLockoutManager implements AccountLockoutInterface
      */
     public function recordFailedAttempt( string $trigger, ?Authenticatable $user = null, ?string $ipAddress = null ): array
     {
-        $config = config( "artisanpack.security-auth.account_lockout.triggers.{$trigger}", [] );
+        $setting = config( "artisanpack.security-auth.account_lockout.triggers.{$trigger}" );
+        $config  = FeatureFlag::options( $setting );
 
-        if ( ! ( $config['enabled'] ?? true ) ) {
+        if ( ! config( 'artisanpack.security-auth.account_lockout.enabled', true ) || ! FeatureFlag::isOn( $setting, true ) ) {
             return ['locked' => false, 'lockout' => null, 'attempts_remaining' => PHP_INT_MAX];
         }
 
@@ -145,7 +152,9 @@ class AccountLockoutManager implements AccountLockoutInterface
      */
     public function clearFailedAttempts( ?Authenticatable $user = null, ?string $ipAddress = null ): void
     {
-        $triggers = array_keys( config( 'artisanpack.security-auth.account_lockout.triggers', [] ) );
+        // `login` is the trigger the documentation used up to 1.0.1. It is not
+        // in the config, so its counter was never cleared.
+        $triggers = array_unique( [...array_keys( config( 'artisanpack.security-auth.account_lockout.triggers', [] ) ), 'login'] );
 
         foreach ( $triggers as $trigger ) {
             $keyParts = [$trigger];
@@ -238,11 +247,12 @@ class AccountLockoutManager implements AccountLockoutInterface
     {
         $config         = config( 'artisanpack.security-auth.account_lockout', [] );
         $initialMinutes = $config['lockout_duration']['initial_minutes'] ?? 15;
-        $maxMinutes     = $config['progressive']['max_duration'] ?? 1440;
-        $multiplier     = $config['progressive']['multiplier'] ?? 2.0;
-        $progressive    = $config['progressive']['enabled'] ?? true;
+        $setting        = $config['progressive'] ?? $config['lockout_duration']['progressive'] ?? null;
+        $options        = FeatureFlag::options( $setting );
+        $maxMinutes     = $options['max_duration'] ?? 1440;
+        $multiplier     = $options['multiplier'] ?? 2.0;
 
-        if ( ! $progressive ) {
+        if ( ! FeatureFlag::isOn( $setting, true ) ) {
             return $initialMinutes;
         }
 
@@ -277,9 +287,10 @@ class AccountLockoutManager implements AccountLockoutInterface
      */
     public function shouldPermanentlyLock( Authenticatable $user ): bool
     {
-        $config = config( 'artisanpack.security-auth.account_lockout.permanent_lockout', [] );
+        $setting = config( 'artisanpack.security-auth.account_lockout.permanent_lockout' );
+        $config  = FeatureFlag::options( $setting );
 
-        if ( ! ( $config['enabled'] ?? true ) ) {
+        if ( ! FeatureFlag::isOn( $setting, false ) ) {
             return false;
         }
 
@@ -325,10 +336,19 @@ class AccountLockoutManager implements AccountLockoutInterface
      */
     public function isWhitelisted( ?Authenticatable $user = null, ?string $ipAddress = null ): bool
     {
-        $config = config( 'artisanpack.security-auth.account_lockout.whitelist', [] );
+        $config = (array) config( 'artisanpack.security-auth.account_lockout.whitelist', [] );
 
         $ips   = array_map( 'strval', (array) ( $config['ips'] ?? [] ) );
         $users = array_map( 'strval', (array) ( $config['users'] ?? [] ) );
+
+        // A plain list may hold both addresses and user IDs.
+        foreach ( array_filter( $config, 'is_int', ARRAY_FILTER_USE_KEY ) as $entry ) {
+            if ( false !== filter_var( $entry, FILTER_VALIDATE_IP ) ) {
+                $ips[] = (string) $entry;
+            } elseif ( is_scalar( $entry ) ) {
+                $users[] = (string) $entry;
+            }
+        }
 
         if ( $ipAddress && in_array( (string) $ipAddress, $ips, true ) ) {
             return true;
@@ -353,7 +373,7 @@ class AccountLockoutManager implements AccountLockoutInterface
         }
 
         if ( $ipAddress ) {
-            return $query->where( 'ip_address', $ipAddress )->first();
+            return $query->where( 'ip_address', $ipAddress )->whereNull( 'user_id' )->first();
         }
 
         return null;
@@ -404,8 +424,7 @@ class AccountLockoutManager implements AccountLockoutInterface
         }
 
         // Check soft lockout threshold
-        $softConfig = config( 'artisanpack.security-auth.account_lockout.soft_lockout', [] );
-        if ( $softConfig['enabled'] ?? true ) {
+        if ( FeatureFlag::isOn( config( 'artisanpack.security-auth.account_lockout.soft_lockout' ), true ) ) {
             $recentLockouts = $this->getRecentLockoutCount( $user );
             if ( 0 === $recentLockouts ) {
                 return AccountLockout::TYPE_SOFT;

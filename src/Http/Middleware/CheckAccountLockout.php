@@ -22,6 +22,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class CheckAccountLockout
 {
@@ -74,7 +75,7 @@ class CheckAccountLockout
         }
 
         $remainingSeconds = $this->lockoutManager->getRemainingLockoutDuration( $lockout );
-        $remainingMinutes = ceil( $remainingSeconds / 60 );
+        $remainingMinutes = (int) ceil( $remainingSeconds / 60 );
 
         $message = match ( $lockout->lockout_type ) {
             AccountLockout::TYPE_PERMANENT => 'Your account has been permanently locked. Please contact support.',
@@ -92,6 +93,11 @@ class CheckAccountLockout
                     'require_captcha' => true,
                     'lockout_type'    => $lockout->lockout_type,
                 ], 423 );
+            }
+
+            // A page can't be sent back to itself, or the browser would loop.
+            if ( $request->isMethodSafe() ) {
+                throw $this->lockedException( $message, $remainingSeconds );
             }
 
             // Continue but with CAPTCHA requirement
@@ -119,6 +125,21 @@ class CheckAccountLockout
             ? redirect()->route( 'login' )
             : redirect()->to( url( '/' ) );
 
+        // The sign-in page itself may be behind this middleware.
+        if ( $request->isMethodSafe() && $request->url() === strtok( $redirect->getTargetUrl(), '?' ) ) {
+            throw $this->lockedException( $message, $remainingSeconds );
+        }
+
         return $redirect->with( 'error', $message );
+    }
+
+    /**
+     * An error page for a lockout, for when a redirect would lead back here.
+     *
+     * @since 1.0.2
+     */
+    protected function lockedException( string $message, int $remainingSeconds ): HttpException
+    {
+        return new HttpException( 423, $message, null, $remainingSeconds > 0 ? ['Retry-After' => $remainingSeconds] : [] );
     }
 }

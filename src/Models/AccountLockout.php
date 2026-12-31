@@ -119,7 +119,7 @@ class AccountLockout extends Model
             return 0;
         }
 
-        return max( 0, now()->diffInSeconds( $this->expires_at, false ) );
+        return max( 0, (int) ceil( now()->diffInSeconds( $this->expires_at, false ) ) );
     }
 
     /**

@@ -124,15 +124,23 @@ class ManageAccountLockout extends Command
                 return self::FAILURE;
             }
 
-            $lockoutManager->unlockUser( $user );
-            $this->info( "Unlocked account for user: {$user->email}" );
+            $unlocked = false;
+            while ( $lockoutManager->unlockUser( $user, null, 'Unlocked via console command' ) ) {
+                $unlocked = true;
+            }
+
+            $this->info( $unlocked ? "Unlocked account for user: {$user->email}" : "No active lockout for user: {$user->email}" );
 
             return self::SUCCESS;
         }
 
         if ( $ip = $this->option( 'ip' ) ) {
-            $lockoutManager->unlockIp( $ip );
-            $this->info( "Unlocked IP address: {$ip}" );
+            $unlocked = false;
+            while ( $lockoutManager->unlockIp( $ip, null, 'Unlocked via console command' ) ) {
+                $unlocked = true;
+            }
+
+            $this->info( $unlocked ? "Unlocked IP address: {$ip}" : "No active lockout for IP address: {$ip}" );
 
             return self::SUCCESS;
         }
@@ -161,6 +169,7 @@ class ManageAccountLockout extends Command
             }
         }
 
+        $lockoutType  = $permanent ? AccountLockout::TYPE_PERMANENT : AccountLockout::TYPE_TEMPORARY;
         $durationText = $permanent ? 'permanently' : "{$duration} minutes";
 
         if ( $userId = $this->option( 'user' ) ) {
@@ -169,14 +178,14 @@ class ManageAccountLockout extends Command
                 return self::FAILURE;
             }
 
-            $lockoutManager->lockUser( $user, $duration, $reason );
+            $lockoutManager->lockUser( $user, $reason, $lockoutType, $duration );
             $this->info( "Locked account for user: {$user->email} ({$durationText})" );
 
             return self::SUCCESS;
         }
 
         if ( $ip = $this->option( 'ip' ) ) {
-            $lockoutManager->lockIp( $ip, $duration, $reason );
+            $lockoutManager->lockIp( $ip, $duration ?? 0, $reason, $lockoutType );
             $this->info( "Locked IP address: {$ip} ({$durationText})" );
 
             return self::SUCCESS;
@@ -190,9 +199,9 @@ class ManageAccountLockout extends Command
     protected function findUser( string $identifier ): mixed
     {
         $userModel = config( 'auth.providers.users.model' );
-        $user      = $userModel::where( 'id', $identifier )
-            ->orWhere( 'email', $identifier )
-            ->first();
+
+        // Compared one at a time, because MySQL reads '42x@example.com' as the ID 42.
+        $user = $userModel::where( str_contains( $identifier, '@' ) ? 'email' : 'id', $identifier )->first();
 
         if ( ! $user ) {
             $this->error( "User not found: {$identifier}" );

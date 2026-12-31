@@ -18,9 +18,10 @@
                     <p class="text-red-700 text-sm mt-1">
                         {{ __( 'Reason' ) }}: {{ $currentLockout['reason'] ?? __( 'Security policy' ) }}
                     </p>
-                    @if ( isset( $currentLockout['unlocks_at'] ) )
+                    @if ( isset( $currentLockout['expires_at'] ) )
                         <p class="text-red-600 text-xs mt-1">
-                            {{ __( 'Unlocks' ) }}: {{ $currentLockout['unlocks_at'] }}
+                            {{ __( 'Unlocks' ) }}: {{ $currentLockout['expires_at'] }}
+                            ({{ trans_choice( ':count minute left|:count minutes left', (int) $currentLockout['remaining_minutes'] ) }})
                         </p>
                     @endif
                 </div>
@@ -56,17 +57,19 @@
                             <td class="px-3 py-2">{{ $lockout->created_at?->diffForHumans() }}</td>
                             <td class="px-3 py-2">{{ $lockout->reason ?? __( '—' ) }}</td>
                             <td class="px-3 py-2">
-                                @if ( $lockout->duration_minutes )
-                                    {{ $lockout->duration_minutes }} {{ __( 'minutes' ) }}
+                                @if ( $lockout->locked_at && $lockout->expires_at )
+                                    {{ (int) round( $lockout->locked_at->diffInMinutes( $lockout->expires_at ) ) }} {{ __( 'minutes' ) }}
                                 @else
                                     {{ __( '—' ) }}
                                 @endif
                             </td>
                             <td class="px-3 py-2">
-                                @if ( $lockout->is_active ?? false )
+                                @if ( $lockout->isActive() )
                                     <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-800">{{ __( 'Active' ) }}</span>
-                                @else
+                                @elseif ( $lockout->unlocked_at )
                                     <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-800">{{ __( 'Cleared' ) }}</span>
+                                @else
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-800">{{ __( 'Ended' ) }}</span>
                                 @endif
                             </td>
                         </tr>
